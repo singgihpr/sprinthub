@@ -64,6 +64,34 @@ chmod 600 .env
 
 `MONGO_URL` is set by compose (`mongodb://mongo:27017`) — do not put it in `.env`.
 
+### Email with Brevo
+
+The backend sends through any SMTP server when `SMTP_HOST` is set; the Emergent proxy is then ignored. With [Brevo](https://www.brevo.com):
+
+1. In Brevo, **Senders, Domains & Dedicated IPs**: add and verify your sending domain (SPF and DKIM DNS records). Unverified senders get rejected or land in spam.
+2. **SMTP & API → SMTP**: note the SMTP login (`xxxx@smtp-brevo.com`) and generate an SMTP key. The SMTP key is not the same as the API key.
+3. In `.env`:
+
+   ```
+   SMTP_HOST=smtp-relay.brevo.com
+   # use 2525 on Linode, see below
+   SMTP_PORT=587
+   SMTP_USER=xxxx@smtp-brevo.com
+   SMTP_PASS=<Brevo SMTP key>
+   EMAIL_FROM=noreply@yourdomain.com
+   EMAIL_FROM_NAME=SprintHub
+   APP_BASE_URL=https://yourdomain.com
+   ```
+
+4. Apply with `docker compose up -d backend`. `docker compose restart` does not re-read `.env`.
+
+Notes:
+
+- Ports: the backend uses STARTTLS, so use `587` or `2525`, not `465`.
+- Linode blocks outbound SMTP ports (25, 465, 587) on new accounts by default. Use `SMTP_PORT=2525`, or ask Linode support to lift the restriction.
+- Invite emails are only sent when `APP_BASE_URL` starts with `https://`. Locally (`http://localhost:8030`) they are skipped.
+- Test: invite a member from the app, then `docker compose logs backend | grep -i smtp`. No output means no errors.
+
 ## 5. Build and start
 
 ```bash
@@ -153,6 +181,8 @@ gunzip -c backup-2026-01-01.gz | docker compose exec -T mongo mongorestore --arc
 | `413 Request Entity Too Large` on logo upload | `client_max_body_size` in `frontend/nginx.conf` is 6m; raise it if you raise `MAX_LOGO_UPLOAD` in `server.py`. |
 | Deep link (e.g. `/tasks`) 404s after redeploy | nginx SPA fallback missing — confirm `frontend/nginx.conf` was copied into the image. |
 | Emails not sent | Neither `SMTP_HOST` nor `EMERGENT_EMAIL_KEY` set; backend logs `No SMTP_HOST or EMERGENT_EMAIL_KEY configured; skipping email send`. Invite emails also need an `https://` `APP_BASE_URL`. |
+| `SMTP send failed: ... timed out` | Outbound SMTP port blocked (Linode does this by default). Set `SMTP_PORT=2525` and run `docker compose up -d backend`. |
+| `SMTP send failed: (535, ...)` | Wrong `SMTP_USER` / `SMTP_PASS`. Use the Brevo SMTP login and SMTP key, not the account email or API key. |
 | Reset everything | `docker compose down -v` deletes the Mongo volume. Irreversible. |
 
 ## Notes on the backend image
