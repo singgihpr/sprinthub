@@ -36,7 +36,7 @@ services:
         REACT_APP_BACKEND_URL: ""
     restart: unless-stopped
     ports:
-      - "8030:80"
+      - "127.0.0.1:8030:80"   # loopback only: reach it through the host reverse proxy
     depends_on:
       - backend
 

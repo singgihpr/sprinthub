@@ -170,6 +170,45 @@ docker compose exec -T mongo mongodump --archive --gzip --db sprinthub > backup-
 gunzip -c backup-2026-01-01.gz | docker compose exec -T mongo mongorestore --archive --gzip
 ```
 
+## Deploy from local
+
+Production (`sprinthub.salamsolusi.com`) is a git checkout in `/opt/sprinthub` on the Linode, behind the host nginx (TLS via Certbot, `proxy_pass http://127.0.0.1:8030`). The `web` port is bound to `127.0.0.1` so it is only reachable through nginx.
+
+One-time setup on your machine:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_linode
+ssh-copy-id -i ~/.ssh/id_ed25519_linode.pub root@<linode-ip>
+cat >> ~/.ssh/config <<'CFG'
+
+Host sprinthub-prod
+  HostName <linode-ip>
+  User root
+  IdentityFile ~/.ssh/id_ed25519_linode
+  IdentitiesOnly yes
+CFG
+ssh sprinthub-prod true   # must return without a password prompt
+```
+
+Workflow: change and test locally, `git commit`, `git push`, then:
+
+```bash
+./deploy.sh
+```
+
+`deploy.sh` refuses to run with uncommitted changes or when `HEAD` is not `origin/main`. On the server it dumps Mongo to `~/backups/sprinthub-<date>-<sha>.gz` (keeps the last 10), runs `git pull --ff-only`, rebuilds, restarts, waits for the backend healthcheck, and finally checks the HTTPS URL returns 200. Override `DEPLOY_HOST`, `DEPLOY_DIR` or `DEPLOY_URL` for another server.
+
+Rollback:
+
+```bash
+ssh sprinthub-prod
+cd /opt/sprinthub && git checkout <previous-sha> && docker compose up -d --build
+# only if data must go back too:
+gunzip -c ~/backups/<file>.gz | docker compose exec -T mongo mongorestore --archive --gzip --drop
+```
+
+Then `git checkout main` on the server before the next `./deploy.sh`.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause / fix |
