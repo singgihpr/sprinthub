@@ -218,11 +218,15 @@ class TaskUpdate(BaseModel):
     description: Optional[str] = None
     status: Optional[str] = None
     priority: Optional[str] = None
+    type: Optional[str] = None
     assignee_id: Optional[str] = None
     sprint_id: Optional[str] = None
     start_date: Optional[str] = None
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = None
+
+# Fields a client may clear by sending null.
+TASK_NULLABLE = {"assignee_id", "sprint_id", "start_date", "due_date"}
 
 class TimeEntryCreate(BaseModel):
     task_id: str
@@ -851,7 +855,7 @@ async def stop_recurring(org_id: str, recurring_id: str, user: dict = Depends(ge
 async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     await require_task_access(org_id, task_id, user)
-    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    updates = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in TASK_NULLABLE}
     updates["updated_at"] = now_utc().isoformat()
     if updates.get("status") == "done":
         updates["completed_at"] = now_utc().isoformat()
@@ -874,11 +878,14 @@ async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_curren
 # Time tracking
 # ----------------------
 @api.get("/orgs/{org_id}/time-entries")
-async def list_time_entries(org_id: str, user: dict = Depends(get_current_user)):
+async def list_time_entries(org_id: str, task_id: Optional[str] = None, user: dict = Depends(get_current_user)):
     m = await ensure_member(org_id, user["user_id"])
     allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
     q = {"org_id": org_id}
-    if allowed is not None:
+    if task_id:
+        await require_task_access(org_id, task_id, user)
+        q["task_id"] = task_id
+    elif allowed is not None:
         tasks = await db.tasks.find({"org_id": org_id, "project_id": {"$in": allowed}}, {"_id": 0}).to_list(5000)
         q["task_id"] = {"$in": [t["task_id"] for t in tasks]}
     return await db.time_entries.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)

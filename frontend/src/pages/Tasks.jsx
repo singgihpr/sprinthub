@@ -10,6 +10,8 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket } from "@phosphor-icons/react";
 import TaskDialog from "@/components/TaskDialog";
+import TaskDetailPanel from "@/components/TaskDetailPanel";
+import { useSearchParams } from "react-router-dom";
 import ListView from "@/components/views/ListView";
 import BoardView from "@/components/views/BoardView";
 import GanttView from "@/components/views/GanttView";
@@ -47,6 +49,12 @@ export default function Tasks() {
   const [sprintFilter, setSprintFilter] = useState("all");
   const [groupByProject, setGroupByProject] = useState(false);
   const [dialog, setDialog] = useState({ open: false, task: null });
+  // The open task lives in the URL (?task=ID) so its link can be shared.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const detailId = searchParams.get("task");
+  const detailTask = tasks.find((t) => t.task_id === detailId) || null;
+  const openDetail = (task) => setSearchParams((p) => { p.set("task", task.task_id); return p; });
+  const closeDetail = () => setSearchParams((p) => { p.delete("task"); return p; });
 
   const load = useCallback(async () => {
     if (!currentOrg) return;
@@ -80,7 +88,7 @@ export default function Tasks() {
     return t.assignee_id === assignee;
   });
 
-  const props = { tasks: filtered, projects, members, sprints, onEdit: (task) => setDialog({ open: true, task }), reload: load };
+  const props = { tasks: filtered, projects, members, sprints, onEdit: openDetail, reload: load };
   const listProps = { ...props, groupByProject, statusFilter };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
@@ -161,6 +169,11 @@ export default function Tasks() {
         open={dialog.open} onOpenChange={(o) => setDialog({ open: o, task: o ? dialog.task : null })}
         task={dialog.task} projects={projects} members={members} sprints={sprints}
         onSaved={load}
+      />
+      <TaskDetailPanel
+        open={Boolean(detailTask)} onOpenChange={(o) => { if (!o) closeDetail(); }}
+        task={detailTask} projects={projects} members={members} sprints={sprints}
+        onChanged={load}
       />
     </div>
   );

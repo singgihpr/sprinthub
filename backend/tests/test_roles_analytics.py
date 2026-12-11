@@ -1,4 +1,4 @@
-"""Roles, guest read-only access and the Analytics period count.
+"""Roles, guest read-only access, task detail updates and the Analytics period count.
 
 Runs against a live stack and creates throwaway users and workspaces:
     docker compose exec -T -e BASE_URL=http://localhost:8000 backend python - < backend/tests/test_roles_analytics.py
@@ -53,6 +53,18 @@ def main():
     assert guest.post(f"{BASE}/orgs/{oid}/timer/start", json={"task_id": task}).status_code == 403
     r = guest.post(f"{BASE}/orgs/{oid}/tasks/{task}/comments", json={"body": "Looks good"})
     assert r.is_success, (r.status_code, r.text)
+
+    # Task detail panel: fields can be cleared, type changes, time entries filter by task.
+    base = f"{BASE}/orgs/{oid}/tasks/{task}"
+    assert owner.patch(base, json={"assignee_id": owner.user_id, "due_date": "2030-01-01", "type": "bug"}).is_success
+    t = owner.patch(base, json={"assignee_id": None, "due_date": None}).json()
+    assert t["assignee_id"] is None and t["due_date"] is None and t["type"] == "bug" and t["title"] == "T", t
+    other = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "O", "project_id": prj}).json()["task_id"]
+    for tid in (task, other):
+        assert owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tid, "minutes": 15}).is_success
+    entries = guest.get(f"{BASE}/orgs/{oid}/time-entries", params={"task_id": task}).json()
+    assert [e["task_id"] for e in entries] == [task], entries
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{other}")
 
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
