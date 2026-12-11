@@ -54,7 +54,7 @@ def main():
     r = guest.post(f"{BASE}/orgs/{oid}/tasks/{task}/comments", json={"body": "Looks good"})
     assert r.is_success, (r.status_code, r.text)
 
-    # Analytics: an open task created before the period still counts in it.
+    # Analytics: a task created before the period still counts in its total.
     start = (date.today() + timedelta(days=1)).isoformat()
     end = (date.today() + timedelta(days=5)).isoformat()
     a = owner.get(f"{BASE}/orgs/{oid}/analytics", params={"start": start, "end": end}).json()

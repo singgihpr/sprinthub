@@ -63,13 +63,8 @@ export default function Dashboard({ withPeriodFilter = false }) {
   const memberMap = useMemo(() => Object.fromEntries(refData.members.map((m) => [m.user_id, m])), [refData.members]);
   const scopedTasks = useMemo(() => {
     if (!range) return [];
-    // Same rule as the backend: active in the period = created by its end and
-    // not already completed before it began.
-    return refData.tasks.filter((t) => {
-      const created = (t.created_at || "").slice(0, 10);
-      const done = t.status === "done" && t.completed_at && t.completed_at.slice(0, 10) < range.start;
-      return created <= range.end && !done;
-    });
+    // Same rule as the backend: every task that existed by the end of the period.
+    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end);
   }, [refData.tasks, range]);
 
   const doExportCSV = () => exportCSV({ orgName: currentOrg.name, range, data, tasks: scopedTasks, projectMap, memberMap });
@@ -135,7 +130,7 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
   const stats = [
     { icon: ListChecks, label: "Total Tasks", value: data.total_tasks, tone: "text-slate-700 bg-slate-100",
       tip: inPeriod
-        ? "Tasks active in this period: created by its end and not finished before it started."
+        ? "All tasks that existed by the end of this period, across all projects and statuses."
         : "Total tasks in the workspace, across all projects and statuses." },
     { icon: CheckCircle, label: "Completed", value: data.completed_tasks, tone: "text-emerald-700 bg-emerald-100",
       tip: inPeriod ? "Tasks completed within this period." : "Tasks currently marked as Done." },
