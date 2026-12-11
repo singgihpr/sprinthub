@@ -12,10 +12,22 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { UserPlus } from "@phosphor-icons/react";
 
-const ROLES = ["owner", "admin", "manager", "member"];
+const ROLES = [
+  { value: "owner", label: "Owner", hint: "Full control, including other owners" },
+  { value: "admin", label: "Admin", hint: "Manages members, settings and all projects" },
+  { value: "manager", label: "Manager", hint: "Creates projects and sprints, sees team activity" },
+  { value: "member", label: "Member", hint: "Works on tasks in projects they're added to" },
+  { value: "guest", label: "Guest / Client", hint: "Views and comments on their projects only" },
+];
+const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
 
 export default function Members() {
   const { currentOrg } = useOrg();
+  const myRole = currentOrg?.role;
+  const canManage = ["owner", "admin"].includes(myRole);
+  // Only owners may grant or change the owner role.
+  const roleOptions = ROLES.filter((r) => myRole === "owner" || r.value !== "owner")
+    .map((r) => ({ value: r.value, label: `${r.label} — ${r.hint}` }));
   const [members, setMembers] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ email: "", name: "", role: "member" });
@@ -39,25 +51,38 @@ export default function Members() {
     }
   };
 
+  const changeRole = async (m, role) => {
+    if (role === m.role) return;
+    try {
+      await api.patch(`/orgs/${currentOrg.org_id}/members/${m.user_id}`, { role });
+      toast.success(`${m.name || m.email} is now ${ROLE_LABEL[role]}`);
+      load();
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
+    }
+  };
+
   return (
-    <div className="p-8 space-y-6">
-      <div className="flex items-start justify-between">
+    <div className="p-4 md:p-8 space-y-6">
+      <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">People</div>
           <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Members</h1>
         </div>
-        <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setOpen(true)} data-testid="invite-member-btn">
-          <UserPlus size={16} weight="bold" /> Invite member
-        </Button>
+        {canManage && (
+          <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setOpen(true)} data-testid="invite-member-btn">
+            <UserPlus size={16} weight="bold" /> Invite member
+          </Button>
+        )}
       </div>
 
-      <Card className="border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden">
+      <Card className="border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
             <tr>
               <th className="text-left px-6 py-3 font-medium">Member</th>
               <th className="text-left px-6 py-3 font-medium">Role</th>
-              <th className="text-left px-6 py-3 font-medium">Joined</th>
+              <th className="text-left px-6 py-3 font-medium hidden sm:table-cell">Joined</th>
             </tr>
           </thead>
           <tbody>
@@ -76,10 +101,16 @@ export default function Members() {
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  <Badge variant="secondary" className="capitalize">{m.role}</Badge>
+                  {canManage && (myRole === "owner" || m.role !== "owner") ? (
+                    <Combobox value={m.role} onValueChange={(v) => changeRole(m, v)}
+                      options={ROLES.filter((r) => myRole === "owner" || r.value !== "owner").map((r) => ({ value: r.value, label: r.label }))}
+                      className="h-9 w-44 bg-white inline-flex" data-testid={`member-role-${m.user_id}`} />
+                  ) : (
+                    <Badge variant="secondary">{ROLE_LABEL[m.role] || m.role}</Badge>
+                  )}
                   {m.invited && <Badge variant="outline" className="ml-2 text-amber-600 border-amber-300 bg-amber-50">Invited</Badge>}
                 </td>
-                <td className="px-6 py-4 text-slate-500 text-xs">{m.created_at?.slice(0, 10) || "—"}</td>
+                <td className="px-6 py-4 text-slate-500 text-xs hidden sm:table-cell">{m.created_at?.slice(0, 10) || "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -94,7 +125,7 @@ export default function Members() {
             <div><Label>Email</Label><Input className="mt-1.5" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} data-testid="invite-email-input" /></div>
             <div><Label>Role</Label>
               <Combobox value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}
-                options={ROLES.map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }))}
+                options={roleOptions}
                 className="mt-1.5" />
             </div>
             <p className="text-xs text-slate-500">We'll email them an invite link to set their password. Registered users are added instantly.</p>

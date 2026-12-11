@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Trash, UserPlus, Crown, WarningCircle } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import IconAction from "@/components/IconAction";
 
 const STATUS_OPTS = [
   { v: "planning", l: "Planning" },
@@ -192,9 +193,9 @@ export default function ProjectDialog({ open, onOpenChange, project, orgMembers,
                     {m.project_role}
                   </Badge>
                   {canManage && (
-                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => removeMember(m.user_id)} data-testid={`remove-project-member-${m.user_id}`}>
+                    <IconAction label="Remove from project" className="text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => removeMember(m.user_id)} data-testid={`remove-project-member-${m.user_id}`}>
                       <Trash size={14} />
-                    </Button>
+                    </IconAction>
                   )}
                 </div>
               ))}

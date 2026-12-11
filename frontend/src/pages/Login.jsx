@@ -46,9 +46,7 @@ export default function Login() {
         <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 20% 20%, white 1px, transparent 1px), radial-gradient(circle at 80% 60%, white 1px, transparent 1px)", backgroundSize: "48px 48px" }} />
         <div className="relative">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-white/10 backdrop-blur border border-white/20 flex items-center justify-center">
-              <Kanban size={22} weight="duotone" />
-            </div>
+            <img src="/favicon.svg" alt="" className="w-10 h-10 rounded-lg ring-1 ring-white/20" />
             <span className="font-display text-xl font-semibold tracking-tight">SprintHub</span>
           </div>
         </div>
@@ -84,7 +82,7 @@ export default function Login() {
         <Card className="w-full max-w-md p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)] border-slate-200">
           <div className="mb-8">
             <div className="lg:hidden flex items-center gap-2 mb-6">
-              <Kanban size={22} weight="duotone" className="text-indigo-600" />
+              <img src="/favicon.svg" alt="" className="w-6 h-6" />
               <span className="font-display font-semibold">SprintHub</span>
             </div>
             <h2 className="font-display text-3xl font-semibold tracking-tight">Welcome back</h2>

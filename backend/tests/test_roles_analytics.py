@@ -1,0 +1,67 @@
+"""Roles, guest read-only access and the Analytics period count.
+
+Runs against a live stack and creates throwaway users and workspaces:
+    docker compose exec -T -e BASE_URL=http://localhost:8000 backend python - < backend/tests/test_roles_analytics.py
+"""
+import os
+import uuid
+from datetime import date, timedelta
+
+import httpx
+
+BASE = os.environ.get("BASE_URL", "http://localhost:8030").rstrip("/") + "/api"
+
+
+def user(tag):
+    email = f"t-{tag}-{uuid.uuid4().hex[:8]}@example.com"
+    s = httpx.Client(timeout=30)
+    r = s.post(f"{BASE}/auth/register", json={"email": email, "password": "secret123", "name": f"  {tag}  "})
+    assert r.status_code == 200, r.text
+    tok = s.post(f"{BASE}/auth/login", json={"email": email, "password": "secret123"}).json()["token"]
+    s.headers["Authorization"] = f"Bearer {tok}"
+    s.user_id = s.get(f"{BASE}/auth/me").json()["user_id"]
+    s.email = email
+    return s
+
+
+def main():
+    owner, admin, guest = user("owner"), user("admin"), user("guest")
+    org = owner.get(f"{BASE}/orgs").json()[0]
+    oid = org["org_id"]
+    assert org["name"] == "owner's Workspace", org["name"]  # names are trimmed
+
+    # Unknown roles are rejected; only owners can grant owner.
+    r = owner.post(f"{BASE}/orgs/{oid}/members", json={"email": admin.email, "name": "A", "role": "superuser"})
+    assert r.status_code == 422, r.status_code
+    assert owner.post(f"{BASE}/orgs/{oid}/members", json={"email": admin.email, "name": "A", "role": "admin"}).is_success
+    assert owner.post(f"{BASE}/orgs/{oid}/members", json={"email": guest.email, "name": "G", "role": "guest"}).is_success
+    r = admin.patch(f"{BASE}/orgs/{oid}/members/{guest.user_id}", json={"role": "owner"})
+    assert r.status_code == 403, r.status_code
+    r = admin.patch(f"{BASE}/orgs/{oid}/members/{owner.user_id}", json={"role": "member"})
+    assert r.status_code == 403, r.status_code
+    r = owner.patch(f"{BASE}/orgs/{oid}/members/{owner.user_id}", json={"role": "admin"})
+    assert r.status_code == 400, r.status_code  # last owner stays
+
+    # Guest: can read and comment on its project, cannot change work.
+    prj = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "P", "key": "P"}).json()["project_id"]
+    assert owner.post(f"{BASE}/orgs/{oid}/projects/{prj}/members", json={"user_id": guest.user_id}).is_success
+    task = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "T", "project_id": prj}).json()["task_id"]
+    assert guest.get(f"{BASE}/orgs/{oid}/tasks").is_success
+    assert guest.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "X", "project_id": prj}).status_code == 403
+    assert guest.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).status_code == 403
+    assert guest.delete(f"{BASE}/orgs/{oid}/tasks/{task}").status_code == 403
+    assert guest.post(f"{BASE}/orgs/{oid}/timer/start", json={"task_id": task}).status_code == 403
+    r = guest.post(f"{BASE}/orgs/{oid}/tasks/{task}/comments", json={"body": "Looks good"})
+    assert r.is_success, (r.status_code, r.text)
+
+    # Analytics: an open task created before the period still counts in it.
+    start = (date.today() + timedelta(days=1)).isoformat()
+    end = (date.today() + timedelta(days=5)).isoformat()
+    a = owner.get(f"{BASE}/orgs/{oid}/analytics", params={"start": start, "end": end}).json()
+    dash = owner.get(f"{BASE}/orgs/{oid}/analytics").json()
+    assert a["total_tasks"] == dash["total_tasks"] >= 1, (a["total_tasks"], dash["total_tasks"])
+    print("ok: roles, guest access and analytics period")
+
+
+if __name__ == "__main__":
+    main()

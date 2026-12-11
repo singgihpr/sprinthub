@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Rocket, Plus, CalendarBlank, ChartLine, PencilSimple, FunnelSimple, Trash } from "@phosphor-icons/react";
 import BurndownDialog from "@/components/BurndownDialog";
 import ProjectDialog from "@/components/ProjectDialog";
+import IconAction from "@/components/IconAction";
 
 const SPRINT_STATUSES = [
   { v: "planned", l: "Planned" },
@@ -147,12 +148,12 @@ export default function Sprints() {
                   <Badge variant="secondary" className="capitalize">{s.status}</Badge>
                   {canManage && (
                     <>
-                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => openEdit(s)} data-testid={`edit-sprint-${s.sprint_id}`}>
+                      <IconAction label="Edit sprint" className="h-7 w-7" onClick={() => openEdit(s)} data-testid={`edit-sprint-${s.sprint_id}`}>
                         <PencilSimple size={13} />
-                      </Button>
-                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0 hover:bg-red-50 hover:text-red-600" onClick={() => del(s)} data-testid={`delete-sprint-${s.sprint_id}`}>
+                      </IconAction>
+                      <IconAction label="Delete sprint" className="h-7 w-7 hover:bg-red-50 hover:text-red-600" onClick={() => del(s)} data-testid={`delete-sprint-${s.sprint_id}`}>
                         <Trash size={13} />
-                      </Button>
+                      </IconAction>
                     </>
                   )}
                 </div>

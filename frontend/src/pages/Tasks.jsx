@@ -34,6 +34,7 @@ const TASK_STATUSES = [
 export default function Tasks() {
   const { currentOrg } = useOrg();
   const { user } = useAuth();
+  const canEdit = currentOrg?.role !== "guest";
   const [view, setView] = useState("list");
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -97,14 +98,14 @@ export default function Tasks() {
   ];
 
   return (
-    <div className="p-8 space-y-6">
+    <div className="p-4 md:p-8 space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">Work</div>
           <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Tasks</h1>
           <p className="text-sm text-slate-500 mt-2">Sprint backlog & routine work — pick your view.</p>
         </div>
-        {projects.length > 0 && (
+        {canEdit && projects.length > 0 && (
           <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setDialog({ open: true, task: null })} data-testid="new-task-btn">
             <Plus size={16} weight="bold" /> New task
           </Button>
@@ -112,7 +113,7 @@ export default function Tasks() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 justify-between">
-        <Tabs value={view} onValueChange={setView}>
+        <Tabs value={view} onValueChange={setView} className="max-w-full overflow-x-auto">
           <TabsList className="bg-white border border-slate-200 h-10 p-1">
             {VIEWS.map((v) => (
               <TabsTrigger key={v.key} value={v.key} data-testid={`view-${v.key}`} className="gap-2 data-[state=active]:bg-indigo-600 data-[state=active]:text-white">
@@ -122,7 +123,7 @@ export default function Tasks() {
             ))}
           </TabsList>
         </Tabs>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
           {view === "list" && (
             <div className="flex items-center gap-2 mr-1 px-3 h-10 rounded-md border border-slate-200 bg-white" data-testid="group-by-project-wrap">
               <Switch id="group-by-project" checked={groupByProject} onCheckedChange={setGroupByProject} data-testid="group-by-project-toggle" />
@@ -131,19 +132,19 @@ export default function Tasks() {
           )}
           <Combobox value={projectFilter} onValueChange={setProjectFilter} options={projectOptions}
             icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-48 bg-white" data-testid="project-filter" />
+            className="h-10 w-full sm:w-48 bg-white" data-testid="project-filter" />
           <Combobox value={statusFilter} onValueChange={setStatusFilter} options={statusOptions}
             icon={<CircleDashed size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-44 bg-white" data-testid="status-filter" />
+            className="h-10 w-full sm:w-44 bg-white" data-testid="status-filter" />
           <Combobox value={sprintFilter} onValueChange={setSprintFilter} options={sprintOptions}
             icon={<Rocket size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-48 bg-white" data-testid="sprint-filter" />
+            className="h-10 w-full sm:w-48 bg-white" data-testid="sprint-filter" />
           <Combobox value={assignee} onValueChange={setAssignee} options={assigneeOptions}
             icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-52 bg-white" data-testid="assignee-filter" />
-          <div className="relative">
+            className="h-10 w-full sm:w-52 bg-white" data-testid="assignee-filter" />
+          <div className="relative w-full sm:w-auto">
             <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks…" className="pl-9 h-10 w-64" data-testid="task-search" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks…" className="pl-9 h-10 w-full sm:w-64" data-testid="task-search" />
           </div>
         </div>
       </div>

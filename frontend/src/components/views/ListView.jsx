@@ -2,8 +2,8 @@ import React, { useState } from "react";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Play, Trash, PencilSimple, CaretDown, FolderOpen } from "@phosphor-icons/react";
+import IconAction from "@/components/IconAction";
+import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye } from "@phosphor-icons/react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 
@@ -25,6 +25,7 @@ const PRIO = {
 
 export default function ListView({ tasks, projects, members, onEdit, reload, groupByProject = false, statusFilter = "all" }) {
   const { currentOrg } = useOrg();
+  const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const [collapsed, setCollapsed] = useState({});
@@ -43,9 +44,11 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
     const a = memberMap[t.assignee_id];
     const logged = t.logged_minutes || 0;
     return (
-      <tr key={t.task_id} className="border-t border-slate-100 hover:bg-slate-50/50" data-testid={`task-row-${t.task_id}`}>
+      <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
         <td className="px-4 py-3 font-medium text-slate-900">
-          {t.title}
+          <button type="button" onClick={() => onEdit(t)} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${t.task_id}`}>
+            {t.title}
+          </button>
           {!t.sprint_id && t.former_sprint_name && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" data-testid={`former-sprint-tag-${t.task_id}`}>
               from {t.former_sprint_name}
@@ -53,31 +56,31 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
           )}
         </td>
         {showProjectCol && (
-          <td className="px-4 py-3">
+          <td className="px-4 py-3 hidden lg:table-cell">
             <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{projectMap[t.project_id]?.key || "—"}</span>
           </td>
         )}
         <td className="px-4 py-3">
           <Badge className={`${STATUS_STYLES[t.status]} border-0 font-normal`}>{STATUS_LABELS[t.status]}</Badge>
         </td>
-        <td className="px-4 py-3">
+        <td className="px-4 py-3 hidden md:table-cell">
           <Badge className={`${PRIO[t.priority]} border-0 font-normal capitalize`}>{t.priority}</Badge>
         </td>
         <td className="px-4 py-3">
           {a ? (
             <div className="flex items-center gap-2">
               <Avatar className="h-6 w-6"><AvatarImage src={a.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{(a.name || a.email).slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-              <span className="text-slate-700 text-xs">{a.name || a.email}</span>
+              <span className="text-slate-700 text-xs hidden sm:inline">{a.name || a.email}</span>
             </div>
           ) : <span className="text-slate-400 text-xs">Unassigned</span>}
         </td>
-        <td className="px-4 py-3 text-slate-600 text-xs">{t.due_date || "—"}</td>
-        <td className="px-4 py-3 text-slate-600 text-xs font-mono">{Math.floor(logged / 60)}h {logged % 60}m</td>
-        <td className="px-4 py-3">
+        <td className="px-4 py-3 text-slate-600 text-xs hidden md:table-cell">{t.due_date || "—"}</td>
+        <td className="px-4 py-3 text-slate-600 text-xs font-mono hidden lg:table-cell">{Math.floor(logged / 60)}h {logged % 60}m</td>
+        <td className="px-2 sm:px-4 py-3 sticky right-0 bg-white group-hover:bg-slate-50">
           <div className="flex items-center justify-end gap-1">
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-orange-50 hover:text-orange-600" onClick={() => startTimer(t)} data-testid={`start-timer-${t.task_id}`}><Play size={14} weight="fill" /></Button>
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}><PencilSimple size={14} /></Button>
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-red-50 hover:text-red-600" onClick={() => del(t)} data-testid={`delete-task-${t.task_id}`}><Trash size={14} /></Button>
+            {canEdit && <IconAction label="Start timer" className="hover:bg-orange-50 hover:text-orange-600" onClick={() => startTimer(t)} data-testid={`start-timer-${t.task_id}`}><Play size={14} weight="fill" /></IconAction>}
+            <IconAction label={canEdit ? "Edit task" : "View task"} onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}>{canEdit ? <PencilSimple size={14} /> : <Eye size={14} />}</IconAction>
+            {canEdit && <IconAction label="Delete task" className="hover:bg-red-50 hover:text-red-600" onClick={() => del(t)} data-testid={`delete-task-${t.task_id}`}><Trash size={14} /></IconAction>}
           </div>
         </td>
       </tr>
@@ -94,13 +97,13 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
         <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
           <tr>
             <th className="text-left px-4 py-3 font-medium">Task</th>
-            {showProjectCol && <th className="text-left px-4 py-3 font-medium">Project</th>}
+            {showProjectCol && <th className="text-left px-4 py-3 font-medium hidden lg:table-cell">Project</th>}
             <th className="text-left px-4 py-3 font-medium">Status</th>
-            <th className="text-left px-4 py-3 font-medium">Priority</th>
+            <th className="text-left px-4 py-3 font-medium hidden md:table-cell">Priority</th>
             <th className="text-left px-4 py-3 font-medium">Assignee</th>
-            <th className="text-left px-4 py-3 font-medium">Due</th>
-            <th className="text-left px-4 py-3 font-medium">Time</th>
-            <th className="text-right px-4 py-3 font-medium">Actions</th>
+            <th className="text-left px-4 py-3 font-medium hidden md:table-cell">Due</th>
+            <th className="text-left px-4 py-3 font-medium hidden lg:table-cell">Time</th>
+            <th className="text-right px-2 sm:px-4 py-3 font-medium sticky right-0 bg-slate-50">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -124,7 +127,7 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
 
   if (!groupByProject) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+      <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         {tasks.length === 0 ? (
           <div className="text-center py-12 text-slate-500">No tasks. Create one to get started.</div>
         ) : (
@@ -172,7 +175,7 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
                 </button>
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <div className="border-t border-slate-100">
+                <div className="border-t border-slate-100 overflow-x-auto">
                   <TaskTable rows={rows} showProjectCol={false} />
                 </div>
               </CollapsibleContent>

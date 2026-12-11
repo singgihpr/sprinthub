@@ -19,6 +19,7 @@ const PRIO = {
 
 export default function BoardView({ tasks, projects, members, onEdit, reload }) {
   const { currentOrg } = useOrg();
+  const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
 
@@ -55,7 +56,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
                 return (
                   <div
                     key={t.task_id}
-                    draggable
+                    draggable={canEdit}
                     onDragStart={(e) => onDragStart(e, t)}
                     onClick={() => onEdit(t)}
                     data-testid={`board-card-${t.task_id}`}

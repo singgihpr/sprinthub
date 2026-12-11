@@ -63,9 +63,12 @@ export default function Dashboard({ withPeriodFilter = false }) {
   const memberMap = useMemo(() => Object.fromEntries(refData.members.map((m) => [m.user_id, m])), [refData.members]);
   const scopedTasks = useMemo(() => {
     if (!range) return [];
+    // Same rule as the backend: active in the period = created by its end and
+    // not already completed before it began.
     return refData.tasks.filter((t) => {
-      const d = (t.created_at || "").slice(0, 10);
-      return d >= range.start && d <= range.end;
+      const created = (t.created_at || "").slice(0, 10);
+      const done = t.status === "done" && t.completed_at && t.completed_at.slice(0, 10) < range.start;
+      return created <= range.end && !done;
     });
   }, [refData.tasks, range]);
 
@@ -91,7 +94,7 @@ export default function Dashboard({ withPeriodFilter = false }) {
         <div>
           <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">{withPeriodFilter ? "Insights" : "Overview"}</div>
           <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">{withPeriodFilter ? "Analytics" : "Dashboard"}</h1>
-          <p className="text-sm text-slate-500 mt-2">Achievements and productivity across {currentOrg.name}.</p>
+          <p className="text-sm text-slate-500 mt-2">Achievements and productivity across {currentOrg.name?.trim()}.</p>
         </div>
         {withPeriodFilter && (
           <div className="flex flex-wrap items-center gap-2" data-testid="analytics-period-controls">
@@ -119,21 +122,23 @@ export default function Dashboard({ withPeriodFilter = false }) {
       {!data ? (
         <div className="text-slate-500">Loading analytics…</div>
       ) : (
-        <DashboardBody data={data} trendLabel={trendLabel} chartsRef={chartsRef} />
+        <DashboardBody data={data} trendLabel={trendLabel} chartsRef={chartsRef} inPeriod={Boolean(withPeriodFilter && range)} />
       )}
     </div>
   );
 }
 
-function DashboardBody({ data, trendLabel, chartsRef }) {
+function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
   const pie = Object.entries(data.by_status).map(([k, v]) => ({ name: STATUS_LABELS[k], value: v, key: k }));
   const totalHours = (data.total_logged_minutes / 60).toFixed(1);
 
   const stats = [
     { icon: ListChecks, label: "Total Tasks", value: data.total_tasks, tone: "text-slate-700 bg-slate-100",
-      tip: "Total tasks in the workspace, across all projects and statuses." },
+      tip: inPeriod
+        ? "Tasks active in this period: created by its end and not finished before it started."
+        : "Total tasks in the workspace, across all projects and statuses." },
     { icon: CheckCircle, label: "Completed", value: data.completed_tasks, tone: "text-emerald-700 bg-emerald-100",
-      tip: "Tasks currently marked as Done." },
+      tip: inPeriod ? "Tasks completed within this period." : "Tasks currently marked as Done." },
     { icon: TrendUp, label: "Completion Rate", value: `${data.completion_rate.toFixed(0)}%`, tone: "text-indigo-700 bg-indigo-100",
       tip: "Completed ÷ total tasks, as a percentage." },
     { icon: Clock, label: "Hours Logged", value: totalHours, tone: "text-orange-700 bg-orange-100",

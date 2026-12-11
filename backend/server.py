@@ -20,7 +20,7 @@ from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depend
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from PIL import Image
 from io import BytesIO
 from email.message import EmailMessage
@@ -126,6 +126,7 @@ async def insert_and_get(coll, doc: dict) -> dict:
 # Models
 # ----------------------
 class RegisterBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     email: EmailStr
     password: str
     name: str
@@ -135,10 +136,12 @@ class LoginBody(BaseModel):
     password: str
 
 class OrgCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str
     logo: Optional[str] = None
 
 class OrgUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: Optional[str] = None
     logo: Optional[str] = None
 
@@ -150,10 +153,17 @@ class PasswordChange(BaseModel):
     current_password: Optional[str] = None
     new_password: str = Field(..., min_length=6, max_length=128)
 
+# Org roles, most to least privileged. Guests (clients) can view and comment
+# on the projects they are added to, but cannot change work.
+OrgRole = Literal["owner", "admin", "manager", "member", "guest"]
+
 class MemberInvite(BaseModel):
     email: EmailStr
     name: str
-    role: str = "member"  # owner/admin/manager/member
+    role: OrgRole = "member"
+
+class MemberRoleUpdate(BaseModel):
+    role: OrgRole
 
 class InviteAccept(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
@@ -450,6 +460,12 @@ async def ensure_member(org_id: str, user_id: str) -> dict:
         raise HTTPException(status_code=403, detail="Not a member of this organization")
     return m
 
+async def require_not_guest(org_id: str, user: dict) -> dict:
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] == "guest":
+        raise HTTPException(status_code=403, detail="Guests have read-only access")
+    return m
+
 # ----------------------
 # Members
 # ----------------------
@@ -475,6 +491,8 @@ async def invite_member(org_id: str, body: MemberInvite, background: BackgroundT
     m = await ensure_member(org_id, user["user_id"])
     if m["role"] not in ("owner", "admin"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
+    if body.role == "owner" and m["role"] != "owner":
+        raise HTTPException(status_code=403, detail="Only an owner can add another owner")
     email = body.email.lower()
     org = await db.organizations.find_one({"org_id": org_id}, {"_id": 0})
     org_name = (org or {}).get("name") or EMAIL_FROM_NAME
@@ -517,6 +535,23 @@ async def invite_member(org_id: str, body: MemberInvite, background: BackgroundT
                                       org_name=org_name, token=token)
         background.add_task(send_email, to=email, subject=subject, html=html)
     return {"ok": True, "user_id": target_id, "invited": needs_password}
+
+@api.patch("/orgs/{org_id}/members/{user_id}")
+async def update_member_role(org_id: str, user_id: str, body: MemberRoleUpdate, user: dict = Depends(get_current_user)):
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    target = await db.memberships.find_one({"org_id": org_id, "user_id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if m["role"] != "owner" and (target["role"] == "owner" or body.role == "owner"):
+        raise HTTPException(status_code=403, detail="Only an owner can change owner roles")
+    if target["role"] == "owner" and body.role != "owner":
+        owners = await db.memberships.count_documents({"org_id": org_id, "role": "owner"})
+        if owners <= 1:
+            raise HTTPException(status_code=400, detail="A workspace needs at least one owner")
+    await db.memberships.update_one({"org_id": org_id, "user_id": user_id}, {"$set": {"role": body.role}})
+    return {"ok": True, "user_id": user_id, "role": body.role}
 
 @api.get("/invites/{token}")
 async def get_invite(token: str):
@@ -754,6 +789,7 @@ async def list_tasks(org_id: str, user: dict = Depends(get_current_user)):
 
 @api.post("/orgs/{org_id}/tasks")
 async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     await require_project_access(org_id, body.project_id, user)
     repeat = body.repeat or "none"
     recurring_id = new_id("rec") if repeat in ("daily", "weekly", "monthly") else None
@@ -803,6 +839,7 @@ async def list_recurring(org_id: str, user: dict = Depends(get_current_user)):
 
 @api.delete("/orgs/{org_id}/recurring/{recurring_id}")
 async def stop_recurring(org_id: str, recurring_id: str, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     tpl = await db.recurring_tasks.find_one({"recurring_id": recurring_id, "org_id": org_id})
     if not tpl:
         raise HTTPException(status_code=404, detail="Recurring schedule not found")
@@ -812,6 +849,7 @@ async def stop_recurring(org_id: str, recurring_id: str, user: dict = Depends(ge
 
 @api.patch("/orgs/{org_id}/tasks/{task_id}")
 async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     await require_task_access(org_id, task_id, user)
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     updates["updated_at"] = now_utc().isoformat()
@@ -826,6 +864,7 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
 
 @api.delete("/orgs/{org_id}/tasks/{task_id}")
 async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     await require_task_access(org_id, task_id, user)
     await db.tasks.delete_one({"task_id": task_id, "org_id": org_id})
     await db.time_entries.delete_many({"task_id": task_id})
@@ -846,6 +885,7 @@ async def list_time_entries(org_id: str, user: dict = Depends(get_current_user))
 
 @api.post("/orgs/{org_id}/time-entries")
 async def create_time_entry(org_id: str, body: TimeEntryCreate, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     await require_task_access(org_id, body.task_id, user)
     doc = {
         "entry_id": new_id("te"), "org_id": org_id,
@@ -868,6 +908,7 @@ async def get_timer(org_id: str, user: dict = Depends(get_current_user)):
 
 @api.post("/orgs/{org_id}/timer/start")
 async def start_timer(org_id: str, request: Request, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
     body = await request.json()
     task_id = body.get("task_id")
     if not task_id:
@@ -1136,7 +1177,10 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         start_iso, end_iso = start_date.isoformat(), end_date.isoformat()
         num_days = (end_date - start_date).days + 1
         date_list = [(start_date + timedelta(days=i)).isoformat() for i in range(num_days)]
-        period_tasks = [t for t in tasks if start_iso <= (t.get("created_at") or "")[:10] <= end_iso]
+        # Active in the period: created by its end and not already completed before it began.
+        period_tasks = [t for t in tasks
+                        if (t.get("created_at") or "")[:10] <= end_iso
+                        and not (t.get("status") == "done" and t.get("completed_at") and t["completed_at"][:10] < start_iso)]
         scoped_entries = [e for e in entries if start_iso <= (e.get("date") or "") <= end_iso]
         completed_tasks = sum(1 for t in tasks if start_iso <= (t.get("completed_at") or "")[:10] <= end_iso)
         estimate_source = period_tasks

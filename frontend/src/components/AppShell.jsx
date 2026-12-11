@@ -11,7 +11,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, Gear, UserCircle,
+  SignOut, Buildings, Rocket, Pulse, Gear, UserCircle, List, X,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
@@ -23,7 +23,7 @@ const NAV = [
   { to: "/projects", label: "Projects", icon: FolderOpen },
   { to: "/sprints", label: "Sprints", icon: Rocket },
   { to: "/team", label: "Team Activity", icon: Pulse, roles: ["owner", "admin", "manager"] },
-  { to: "/members", label: "Members", icon: Users },
+  { to: "/members", label: "Members", icon: Users, roles: ["owner", "admin", "manager", "member"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar },
 ];
 
@@ -35,15 +35,18 @@ export default function AppShell() {
   const [newOrgOpen, setNewOrgOpen] = useState(false);
   const [orgSettingsOpen, setOrgSettingsOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
+  const [navOpen, setNavOpen] = useState(false); // sidebar drawer on small screens
 
   const handleLogout = async () => { await logout(); nav("/login"); };
   const initials = (user?.name || user?.email || "?").slice(0, 2).toUpperCase();
 
   return (
     <div className="min-h-screen flex bg-slate-50">
-      {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
-        <div className="p-4 border-b border-slate-200">
+      {/* Sidebar: fixed drawer below md, static column from md up */}
+      {navOpen && <div className="fixed inset-0 z-30 bg-slate-900/30 md:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
+      <aside className={`w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:static md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="p-4 border-b border-slate-200 flex items-center gap-1">
+          <div className="flex-1 min-w-0">
           <DropdownMenu open={orgMenuOpen} onOpenChange={setOrgMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
@@ -82,12 +85,17 @@ export default function AppShell() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </div>
+          <Button variant="ghost" size="sm" className="h-8 w-8 p-0 md:hidden" onClick={() => setNavOpen(false)} aria-label="Close menu">
+            <X size={18} />
+          </Button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {NAV.filter((it) => !it.roles || it.roles.includes(currentOrg?.role)).map((it) => (
             <NavLink
               key={it.to} to={it.to}
+              onClick={() => setNavOpen(false)}
               data-testid={`nav-${it.to.slice(1)}`}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
@@ -131,7 +139,10 @@ export default function AppShell() {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200 flex items-center justify-end px-6 sticky top-0 z-10">
+        <header className="h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200 flex items-center justify-between md:justify-end gap-3 px-4 md:px-6 sticky top-0 z-10">
+          <Button variant="ghost" size="sm" className="h-9 w-9 p-0 md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu" data-testid="mobile-menu-btn">
+            <List size={20} />
+          </Button>
           <TaskTimer />
         </header>
         <main className="flex-1 overflow-auto">

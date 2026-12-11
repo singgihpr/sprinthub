@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import { Kanban } from "@phosphor-icons/react";
 import { INVITE } from "@/constants/testIds";
 
 export default function AcceptInvite() {
@@ -47,7 +46,7 @@ export default function AcceptInvite() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
       <Card className="w-full max-w-md p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)] border-slate-200">
         <div className="flex items-center gap-2 mb-6">
-          <Kanban size={22} weight="duotone" className="text-indigo-600" />
+          <img src="/favicon.svg" alt="" className="w-6 h-6" />
           <span className="font-display font-semibold">SprintHub</span>
         </div>
         {!info && !loadError && <p className="text-sm text-slate-500">Loading invite…</p>}
