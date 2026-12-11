@@ -133,7 +133,7 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
         ? "All tasks that existed by the end of this period, across all projects and statuses."
         : "Total tasks in the workspace, across all projects and statuses." },
     { icon: CheckCircle, label: "Completed", value: data.completed_tasks, tone: "text-emerald-700 bg-emerald-100",
-      tip: inPeriod ? "Tasks completed within this period." : "Tasks currently marked as Done." },
+      tip: inPeriod ? "Tasks marked as Done by the end of this period." : "Tasks currently marked as Done." },
     { icon: TrendUp, label: "Completion Rate", value: `${data.completion_rate.toFixed(0)}%`, tone: "text-indigo-700 bg-indigo-100",
       tip: "Completed ÷ total tasks, as a percentage." },
     { icon: Clock, label: "Hours Logged", value: totalHours, tone: "text-orange-700 bg-orange-100",

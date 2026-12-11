@@ -1178,10 +1178,11 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         num_days = (end_date - start_date).days + 1
         date_list = [(start_date + timedelta(days=i)).isoformat() for i in range(num_days)]
         # Every task that existed by the end of the period, so a period ending today
-        # matches the Dashboard total. completed_tasks below stays period-scoped.
+        # matches the Dashboard total and completed count.
         period_tasks = [t for t in tasks if (t.get("created_at") or "")[:10] <= end_iso]
         scoped_entries = [e for e in entries if start_iso <= (e.get("date") or "") <= end_iso]
-        completed_tasks = sum(1 for t in tasks if start_iso <= (t.get("completed_at") or "")[:10] <= end_iso)
+        completed_tasks = sum(1 for t in period_tasks
+                              if t.get("status") == "done" and (t.get("completed_at") or "")[:10] <= end_iso)
         estimate_source = period_tasks
     else:
         date_list = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]

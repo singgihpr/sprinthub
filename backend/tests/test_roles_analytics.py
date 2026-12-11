@@ -54,12 +54,14 @@ def main():
     r = guest.post(f"{BASE}/orgs/{oid}/tasks/{task}/comments", json={"body": "Looks good"})
     assert r.is_success, (r.status_code, r.text)
 
-    # Analytics: a task created before the period still counts in its total.
+    # Analytics: a task created and finished before the period still counts.
+    assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()
     end = (date.today() + timedelta(days=5)).isoformat()
     a = owner.get(f"{BASE}/orgs/{oid}/analytics", params={"start": start, "end": end}).json()
     dash = owner.get(f"{BASE}/orgs/{oid}/analytics").json()
     assert a["total_tasks"] == dash["total_tasks"] >= 1, (a["total_tasks"], dash["total_tasks"])
+    assert a["completed_tasks"] == dash["completed_tasks"] >= 1, (a["completed_tasks"], dash["completed_tasks"])
     print("ok: roles, guest access and analytics period")
 
 
