@@ -38,7 +38,8 @@ export default function Tasks() {
   const canEdit = currentOrg?.role !== "guest";
   const [view, setView] = useState("list");
   const { tasks, projects, members, sprints, load } = useTaskData();
-  const [tagFilter, setTagFilter] = useState([]); // any of these tags
+  const [tagFilter, setTagFilter] = useState([]);
+  const [tagMode, setTagMode] = useState("any"); // task has any / all of the chosen tags
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState(() => localStorage.getItem("task_assignee_filter") || "all");
   const [projectFilter, setProjectFilter] = useState("all");
@@ -68,7 +69,7 @@ export default function Tasks() {
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (sprintFilter === "backlog" && t.sprint_id) return false;
     if (sprintFilter !== "all" && sprintFilter !== "backlog" && t.sprint_id !== sprintFilter) return false;
-    if (tagFilter.length && !tagFilter.some((tag) => (t.tags || []).includes(tag))) return false;
+    if (tagFilter.length && !tagFilter[tagMode === "all" ? "every" : "some"]((tag) => (t.tags || []).includes(tag))) return false;
     const who = assigneesOf(t);
     if (assignee === "all") return true;
     if (assignee === "me") return who.includes(user?.user_id);
@@ -143,6 +144,14 @@ export default function Tasks() {
             <div className="w-full sm:w-auto sm:min-w-40 sm:max-w-72">
               <TagPicker value={tagFilter} onChange={setTagFilter} allTags={allTags} creatable={false}
                 placeholder="All tags" className="min-h-10 bg-white" data-testid="tag-filter" />
+            </div>
+          )}
+          {tagFilter.length > 1 && (
+            <div className="flex h-10 rounded-md border border-slate-200 bg-white p-1 text-xs" role="group" aria-label="Tag match" data-testid="tag-mode">
+              {[["any", "Any tag"], ["all", "All tags"]].map(([m, label]) => (
+                <button key={m} type="button" aria-pressed={tagMode === m} onClick={() => setTagMode(m)} data-testid={`tag-mode-${m}`}
+                  className={`px-2.5 rounded ${tagMode === m ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>
+              ))}
             </div>
           )}
           <Combobox value={assignee} onValueChange={setAssignee} options={assigneeOptions}
