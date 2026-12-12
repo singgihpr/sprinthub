@@ -126,6 +126,38 @@ def main():
         owner.delete(f"{BASE}/orgs/{oid}/tasks/{x}")
     owner.delete(f"{BASE}/orgs/{oid}/task-templates/{tpl['template_id']}")
 
+    # Dependencies: no self-wait, no cycles, cleaned up when a task is deleted.
+    a1 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "A1", "project_id": prj}).json()["task_id"]
+    a2 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "A2", "project_id": prj}).json()["task_id"]
+    dep = lambda w, d: owner.post(f"{BASE}/orgs/{oid}/tasks/{w}/dependencies", json={"depends_on": d})
+    assert dep(a2, a1).json()["blocked_by"] == [a1]
+    assert dep(a1, a2).status_code == 400 and dep(a1, a1).status_code == 400
+    assert guest.post(f"{BASE}/orgs/{oid}/tasks/{a2}/dependencies", json={"depends_on": task}).status_code == 403
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{a1}")
+    assert [x for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if x["task_id"] == a2][0]["blocked_by"] == []
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{a2}")
+
+    # Comments: replies, assigned comments, reactions, edit and delete rights.
+    cbase = f"{base}/comments"
+    top = owner.post(cbase, json={"body": "Please review", "assignee_id": member.user_id}).json()
+    kinds = [x["activity"]["action"] for x in member.get(f"{BASE}/orgs/{oid}/notifications").json()["items"]]
+    assert "comment_assigned" in kinds, kinds
+    rep = member.post(cbase, json={"body": "Done", "parent_id": top["comment_id"]}).json()
+    deep = guest.post(cbase, json={"body": "+1", "parent_id": rep["comment_id"]}).json()
+    assert rep["parent_id"] == deep["parent_id"] == top["comment_id"]  # one level of replies
+    assert member.patch(f"{cbase}/{top['comment_id']}", json={"resolved": True}).json()["resolved"] is True
+    assert guest.patch(f"{cbase}/{top['comment_id']}", json={"resolved": False}).status_code == 403
+    assert member.patch(f"{cbase}/{top['comment_id']}", json={"body": "hijack"}).status_code == 403
+    assert owner.patch(f"{cbase}/{top['comment_id']}", json={"body": "Please review v2"}).json()["edited_at"]
+    r = guest.post(f"{cbase}/{top['comment_id']}/reactions", json={"emoji": "👍"}).json()
+    assert r["reactions"]["👍"] == [guest.user_id]
+    assert guest.post(f"{cbase}/{top['comment_id']}/reactions", json={"emoji": "👍"}).json()["reactions"]["👍"] == []
+    assert guest.post(f"{cbase}/{top['comment_id']}/reactions", json={"emoji": "💩"}).status_code == 422
+    assert guest.delete(f"{cbase}/{top['comment_id']}").status_code == 403
+    assert owner.delete(f"{cbase}/{top['comment_id']}").is_success
+    left = [c["comment_id"] for c in owner.get(cbase).json()]
+    assert top["comment_id"] not in left and rep["comment_id"] not in left  # replies go too
+
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()

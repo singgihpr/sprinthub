@@ -56,6 +56,11 @@ export function describeActivity(a, maps = {}) {
     case "created": return "created this task";
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
     case "commented": return `commented: ${q(a.text)}`;
+    case "replied": return `replied: ${q(a.text)}`;
+    case "comment_assigned": return `assigned you a comment: ${q(a.text)}`;
+    case "waiting_on_added": return `marked this task as waiting on ${q(a.text)}`;
+    case "waiting_on_removed": return `removed the wait on ${q(a.text)}`;
+    case "blocking_added": return `marked this task as blocking ${q(a.text)}`;
     case "subtask_added": return `added subtask ${q(a.text)}`;
     case "checklist_added": return `added checklist item ${q(a.text)}`;
     case "checklist_removed": return `removed checklist item ${q(a.text)}`;
@@ -69,4 +74,15 @@ export function describeActivity(a, maps = {}) {
       return `changed ${FIELD_LABEL[a.field] || a.field} from ${val(a.field, a.old)} to ${val(a.field, a.new)}`;
     default: return a.action;
   }
+}
+
+// A task is blocked while any task it waits on is not done.
+export const blockersOf = (t, taskMap) => (t.blocked_by || []).map((id) => taskMap[id]).filter((x) => x && x.status !== "done");
+
+// Descriptions written before rich text are plain text: show them as paragraphs.
+export function toHtml(text) {
+  if (!text) return "";
+  if (/^\s*<(p|h[1-6]|ul|ol|blockquote|pre|div)[\s>]/i.test(text)) return text;
+  const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
 }

@@ -258,6 +258,18 @@ class TimeEntryCreate(BaseModel):
 
 class CommentCreate(BaseModel):
     body: str = Field(..., min_length=1, max_length=5000)
+    parent_id: Optional[str] = None    # reply to this comment
+    assignee_id: Optional[str] = None  # assigned comment: someone must act on it
+
+class CommentUpdate(BaseModel):
+    body: Optional[str] = Field(None, min_length=1, max_length=5000)
+    resolved: Optional[bool] = None
+
+class ReactionToggle(BaseModel):
+    emoji: Literal["👍", "❤️", "😄", "🎉", "👀", "✅"]
+
+class DependencyCreate(BaseModel):
+    depends_on: str  # this task waits on that task
 
 # ----------------------
 # Auth endpoints
@@ -1028,6 +1040,37 @@ async def unwatch_task(org_id: str, task_id: str, user: dict = Depends(get_curre
     await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$pull": {"watcher_ids": user["user_id"]}})
     return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
 
+@api.post("/orgs/{org_id}/tasks/{task_id}/dependencies")
+async def add_dependency(org_id: str, task_id: str, body: DependencyCreate, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    other = await require_task_access(org_id, body.depends_on, user)
+    if other["task_id"] == task_id:
+        raise HTTPException(status_code=400, detail="A task cannot wait on itself")
+    # Refuse a cycle: walk what `other` waits on and make sure this task is not in it.
+    seen, frontier = set(), [other["task_id"]]
+    while frontier:
+        docs = await db.tasks.find({"org_id": org_id, "task_id": {"$in": frontier}}, {"_id": 0, "blocked_by": 1}).to_list(1000)
+        frontier = [d for doc in docs for d in doc.get("blocked_by") or [] if d not in seen]
+        if task_id in frontier:
+            raise HTTPException(status_code=400, detail="That would make the two tasks wait on each other")
+        seen.update(frontier)
+    if other["task_id"] not in (task.get("blocked_by") or []):
+        await db.tasks.update_one({"task_id": task_id}, {"$addToSet": {"blocked_by": other["task_id"]}})
+        await log_activity(org_id, task, user["user_id"], "waiting_on_added", text=other["title"])
+        await log_activity(org_id, other, user["user_id"], "blocking_added", text=task["title"])
+    return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
+@api.delete("/orgs/{org_id}/tasks/{task_id}/dependencies/{other_id}")
+async def remove_dependency(org_id: str, task_id: str, other_id: str, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    if other_id in (task.get("blocked_by") or []):
+        await db.tasks.update_one({"task_id": task_id}, {"$pull": {"blocked_by": other_id}})
+        other = await db.tasks.find_one({"task_id": other_id, "org_id": org_id}, {"_id": 0})
+        await log_activity(org_id, task, user["user_id"], "waiting_on_removed", text=(other or {}).get("title", "a deleted task"))
+    return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
 COPY_FIELDS = ("project_id", "description", "priority", "type", "assignee_id", "assignee_ids",
                "sprint_id", "start_date", "due_date", "estimate_hours", "tags")
 
@@ -1125,6 +1168,7 @@ async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_curren
     await db.time_entries.delete_many({"task_id": {"$in": ids}})
     await db.task_activity.delete_many({"task_id": {"$in": ids}})
     await db.notifications.delete_many({"task_id": {"$in": ids}})
+    await db.tasks.update_many({"org_id": org_id, "blocked_by": {"$in": ids}}, {"$pull": {"blocked_by": {"$in": ids}}})
     return {"ok": True}
 
 # ----------------------
@@ -1385,6 +1429,16 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     task = await require_task_access(org_id, task_id, user)
     if not body.body.strip():
         raise HTTPException(status_code=422, detail="Comment cannot be empty")
+    members = await org_member_ids(org_id)
+    parent = None
+    if body.parent_id:
+        parent = await db.comments.find_one({"comment_id": body.parent_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
+        if not parent:
+            raise HTTPException(status_code=404, detail="Comment not found")
+        if parent.get("parent_id"):  # replies stay one level deep
+            body.parent_id = parent["parent_id"]
+    if body.assignee_id and body.assignee_id not in members:
+        raise HTTPException(status_code=400, detail="Assignee is not a workspace member")
     mentions = list({m.lower() for m in MENTION_RE.findall(body.body)})
     mentioned_users = []
     if mentions:
@@ -1394,18 +1448,67 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
         "comment_id": new_id("cmt"), "org_id": org_id, "task_id": task_id,
         "author_id": user["user_id"], "body": body.body,
         "mentions": mentioned_users, "mentions_emails": mentions,
+        "parent_id": body.parent_id, "assignee_id": body.assignee_id, "resolved": False,
+        "reactions": {}, "edited_at": None,
         "created_at": now_utc().isoformat(),
     }
     await db.comments.insert_one(dict(doc))
     doc.pop("_id", None)
-    # Commenting follows the task; watchers, assignees and mentioned members are told.
+    # Commenting follows the task; watchers, assignees, mentioned members and the
+    # author of the comment replied to are told.
     await db.tasks.update_one({"task_id": task_id}, {"$addToSet": {"watcher_ids": user["user_id"]}})
-    mentioned = [u for u in mentioned_users if u in await org_member_ids(org_id)]
-    await notify(org_id, task, user["user_id"], {"action": "commented", "text": body.body[:140]}, tuple(mentioned))
+    extra = [u for u in mentioned_users if u in members] + ([parent["author_id"]] if parent else [])
+    await notify(org_id, task, user["user_id"], {"action": "replied" if parent else "commented", "text": body.body[:140]}, tuple(extra))
+    if body.assignee_id and body.assignee_id != user["user_id"]:
+        await notify(org_id, {"task_id": task_id, "title": task["title"]}, user["user_id"],
+                     {"action": "comment_assigned", "text": body.body[:140]}, (body.assignee_id,))
     doc["author_name"] = user.get("name") or user.get("email")
     doc["author_email"] = user.get("email")
     doc["author_picture"] = user.get("picture")
     return doc
+
+async def _get_comment(org_id: str, task_id: str, comment_id: str, user: dict):
+    await require_task_access(org_id, task_id, user)
+    c = await db.comments.find_one({"comment_id": comment_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(status_code=404, detail="Comment not found")
+    return c
+
+@api.patch("/orgs/{org_id}/tasks/{task_id}/comments/{comment_id}")
+async def update_comment(org_id: str, task_id: str, comment_id: str, body: CommentUpdate, user: dict = Depends(get_current_user)):
+    c = await _get_comment(org_id, task_id, comment_id, user)
+    m = await ensure_member(org_id, user["user_id"])
+    updates = {}
+    if body.body is not None:
+        if c["author_id"] != user["user_id"]:
+            raise HTTPException(status_code=403, detail="Only the author can edit a comment")
+        if not body.body.strip():
+            raise HTTPException(status_code=422, detail="Comment cannot be empty")
+        updates.update(body=body.body, edited_at=now_utc().isoformat())
+    if body.resolved is not None:
+        if user["user_id"] not in (c["author_id"], c.get("assignee_id")) and m["role"] not in ("owner", "admin"):
+            raise HTTPException(status_code=403, detail="Only the author or the assignee can resolve this comment")
+        updates["resolved"] = body.resolved
+    if updates:
+        await db.comments.update_one({"comment_id": comment_id}, {"$set": updates})
+    return await db.comments.find_one({"comment_id": comment_id}, {"_id": 0})
+
+@api.delete("/orgs/{org_id}/tasks/{task_id}/comments/{comment_id}")
+async def delete_comment(org_id: str, task_id: str, comment_id: str, user: dict = Depends(get_current_user)):
+    c = await _get_comment(org_id, task_id, comment_id, user)
+    m = await ensure_member(org_id, user["user_id"])
+    if c["author_id"] != user["user_id"] and m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only the author or an admin can delete a comment")
+    await db.comments.delete_many({"org_id": org_id, "$or": [{"comment_id": comment_id}, {"parent_id": comment_id}]})
+    return {"ok": True}
+
+@api.post("/orgs/{org_id}/tasks/{task_id}/comments/{comment_id}/reactions")
+async def toggle_reaction(org_id: str, task_id: str, comment_id: str, body: ReactionToggle, user: dict = Depends(get_current_user)):
+    c = await _get_comment(org_id, task_id, comment_id, user)
+    who = (c.get("reactions") or {}).get(body.emoji) or []
+    op = "$pull" if user["user_id"] in who else "$addToSet"
+    await db.comments.update_one({"comment_id": comment_id}, {op: {f"reactions.{body.emoji}": user["user_id"]}})
+    return await db.comments.find_one({"comment_id": comment_id}, {"_id": 0})
 
 
 # ----------------------

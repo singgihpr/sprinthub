@@ -6,8 +6,13 @@ function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000);
 }
 
+const ROW = 40;   // row height in px
+const DAY = 40;   // day width in px
+const LABEL = 240; // task-name column width in px
+
 export default function GanttView({ tasks, onEdit }) {
   const withDates = tasks.filter((t) => t.start_date && t.due_date);
+  const rowOf = Object.fromEntries(withDates.map((t, i) => [t.task_id, i]));
 
   const { start, end, days } = useMemo(() => {
     if (withDates.length === 0) {
@@ -44,14 +49,44 @@ export default function GanttView({ tasks, onEdit }) {
               ))}
             </div>
           </div>
-          {/* Rows */}
+          {/* Rows, with dependency arrows drawn over them */}
+          <div className="relative">
+          <svg className="absolute inset-0 pointer-events-none" width={LABEL + days * DAY} height={withDates.length * ROW} aria-hidden="true">
+            <defs>
+              <marker id="gantt-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" fill="#64748B" />
+              </marker>
+              <marker id="gantt-arrow-clash" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" fill="#DC2626" />
+              </marker>
+            </defs>
+            {withDates.flatMap((t) => (t.blocked_by || []).filter((id) => id in rowOf).map((id) => {
+              const from = withDates[rowOf[id]];
+              const x1 = LABEL + (daysBetween(start, from.due_date) + 1) * DAY - 4;
+              const y1 = rowOf[id] * ROW + ROW / 2;
+              const x2 = LABEL + daysBetween(start, t.start_date) * DAY + 4;
+              const y2 = rowOf[t.task_id] * ROW + ROW / 2;
+              // Starts before the task it waits on ends: route around and show it in red.
+              const clash = x2 < x1 + 16;
+              const gap = y2 > y1 ? ROW / 2 : -ROW / 2;
+              const d = clash
+                ? `M${x1},${y1} h8 V${y1 + gap} H${x2 - 8} V${y2} H${x2}`
+                : `M${x1},${y1} H${x1 + 8} V${y2} H${x2}`;
+              return (
+                <path key={`${id}-${t.task_id}`} d={d} fill="none" stroke={clash ? "#DC2626" : "#64748B"} strokeWidth="1.5"
+                  markerEnd={clash ? "url(#gantt-arrow-clash)" : "url(#gantt-arrow)"} data-testid={`gantt-dep-${id}-${t.task_id}`}>
+                  <title>{`${t.title} waits on ${from.title}${clash ? " but starts before it ends" : ""}`}</title>
+                </path>
+              );
+            }))}
+          </svg>
           {withDates.map((t) => {
             const offset = daysBetween(start, t.start_date);
             const len = Math.max(1, daysBetween(t.start_date, t.due_date) + 1);
             return (
-              <div key={t.task_id} className="flex border-b border-slate-100 hover:bg-slate-50/50 group" data-testid={`gantt-row-${t.task_id}`}>
+              <div key={t.task_id} className="flex border-b border-slate-100 hover:bg-slate-50/50 group box-border" style={{ height: ROW }} data-testid={`gantt-row-${t.task_id}`}>
                 <div className="w-60 shrink-0 px-4 py-2.5 text-sm font-medium text-slate-800 truncate">{t.title}</div>
-                <div className="flex-1 relative py-2.5" style={{ minHeight: 40 }}>
+                <div className="flex-1 relative">
                   <div className="absolute inset-0 flex pointer-events-none">
                     {dayList.map((d, i) => (
                       <div key={i} className={`w-10 border-l border-slate-100 ${d.getDay() === 0 || d.getDay() === 6 ? "bg-slate-50/50" : ""}`} />
@@ -69,6 +104,7 @@ export default function GanttView({ tasks, onEdit }) {
               </div>
             );
           })}
+          </div>
           {withDates.length === 0 && (
             <div className="p-12 text-center text-slate-500 text-sm">No tasks with dates. Add start & due dates to see them here.</div>
           )}

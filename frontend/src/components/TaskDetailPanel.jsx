@@ -16,13 +16,14 @@ import IconAction from "@/components/IconAction";
 import TaskComments from "@/components/TaskComments";
 import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
 import TagPicker from "@/components/TagPicker";
+import RichTextEditor from "@/components/RichTextEditor";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { STATUS, STATUS_LABEL, cap, assigneesOf, initials, describeActivity } from "@/lib/tasks";
+import { STATUS, STATUS_LABEL, cap, assigneesOf, initials, describeActivity, blockersOf } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
-  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye,
+  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock,
 } from "@phosphor-icons/react";
 
 const PRIORITY = ["low", "medium", "high", "urgent"].map((v) => ({ value: v, label: cap(v) }));
@@ -84,6 +85,13 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   const sprintMap = Object.fromEntries(sprints.map((s) => [s.sprint_id, s]));
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const allTags = [...new Set(allTasks.flatMap((x) => x.tags || []))];
+  const taskMap = Object.fromEntries(allTasks.map((x) => [x.task_id, x]));
+  const waitingOn = (t.blocked_by || []).map((id) => taskMap[id]).filter(Boolean);
+  const blocking = allTasks.filter((x) => (x.blocked_by || []).includes(t.task_id));
+  const blockers = blockersOf(t, taskMap);
+  const linkable = (exclude) => allTasks
+    .filter((x) => x.task_id !== t.task_id && !exclude.some((e) => e.task_id === x.task_id))
+    .map((x) => ({ value: x.task_id, label: x.title }));
   const watching = (t.watcher_ids || []).includes(user?.user_id);
   const navIndex = navList.findIndex((x) => x.task_id === t.task_id);
   const prevTask = navIndex > 0 ? navList[navIndex - 1] : null;
@@ -177,6 +185,22 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
     onChanged?.();
     loadActivity();
   };
+  // Dependencies: "waiting on" is stored on this task, "blocking" on the other one.
+  const addDependency = async (waitingTaskId, dependsOn) => {
+    try {
+      await api.post(`/orgs/${currentOrg.org_id}/tasks/${waitingTaskId}/dependencies`, { depends_on: dependsOn });
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Could not add the dependency");
+    }
+    onChanged?.();
+    loadActivity();
+  };
+  const removeDependency = async (waitingTaskId, dependsOn) => {
+    await api.delete(`/orgs/${currentOrg.org_id}/tasks/${waitingTaskId}/dependencies/${dependsOn}`);
+    onChanged?.();
+    loadActivity();
+  };
+
   const toggleSubtask = async (st) => {
     await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: st.status === "done" ? "todo" : "done" });
     onChanged?.();
@@ -251,6 +275,13 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
             />
           </div>
 
+          {blockers.length > 0 && t.status !== "done" && (
+            <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" data-testid="detail-blocked">
+              <Lock size={16} className="mt-0.5 shrink-0" />
+              <span>Blocked: waiting on {blockers.map((b) => `“${b.title}”`).join(", ")}.</span>
+            </div>
+          )}
+
           <div className="space-y-1">
             <fieldset disabled={!canEdit} className="space-y-1 min-w-0">
               <Field label="Status">
@@ -302,13 +333,38 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
           {/* Description */}
           <section>
             <h3 className="text-sm font-semibold text-slate-900 mb-2">Description</h3>
-            <Textarea
-              rows={5} value={t.description || ""} readOnly={!canEdit}
+            <RichTextEditor value={t.description || ""} editable={canEdit}
               placeholder={canEdit ? "Add a description…" : "No description"}
-              onChange={(e) => setT({ ...t, description: e.target.value })}
-              onBlur={(e) => canEdit && saveText("description", e.target.value)}
-              data-testid="detail-description"
-            />
+              onSave={(html) => save({ description: html })} />
+          </section>
+
+          {/* Dependencies */}
+          <section data-testid="detail-dependencies">
+            <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5"><LinkBreak size={16} /> Dependencies</h3>
+            {[
+              { key: "waiting", label: "Waiting on", list: waitingOn, add: (id) => addDependency(t.task_id, id), remove: (x) => removeDependency(t.task_id, x.task_id) },
+              { key: "blocking", label: "Blocking", list: blocking, add: (id) => addDependency(id, t.task_id), remove: (x) => removeDependency(x.task_id, t.task_id) },
+            ].map((g) => (
+              <div key={g.key} className="grid grid-cols-[110px_1fr] gap-3 py-1">
+                <span className="text-sm text-slate-500 pt-1.5">{g.label}</span>
+                <div className="space-y-1 min-w-0">
+                  {g.list.map((x) => (
+                    <div key={x.task_id} className="group flex items-center gap-2 text-sm">
+                      <span className={`h-2 w-2 rounded-full shrink-0 ${x.status === "done" ? "bg-emerald-500" : "bg-amber-500"}`} title={STATUS_LABEL[x.status]} />
+                      <button type="button" onClick={() => onOpenTask?.(x)} className={`truncate text-left hover:text-indigo-600 hover:underline ${x.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}>{x.title}</button>
+                      {canEdit && (
+                        <button type="button" onClick={() => g.remove(x)} className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-400 hover:text-red-600" aria-label={`Remove ${x.title}`}><X size={14} /></button>
+                      )}
+                    </div>
+                  ))}
+                  {canEdit && (
+                    <Combobox value="" onValueChange={(id) => id && g.add(id)} options={linkable(g.list)}
+                      placeholder="+ Add task" className="h-8 text-slate-500 border-dashed" data-testid={`detail-add-${g.key}`} />
+                  )}
+                  {!canEdit && g.list.length === 0 && <span className="text-sm text-slate-400 pt-1.5 block">None</span>}
+                </div>
+              </div>
+            ))}
           </section>
 
           {/* Subtasks (one level deep) */}

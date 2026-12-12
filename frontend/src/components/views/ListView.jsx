@@ -3,11 +3,11 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
-import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye } from "@phosphor-icons/react";
+import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye, Lock } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
-import { assigneesOf } from "@/lib/tasks";
+import { assigneesOf, blockersOf } from "@/lib/tasks";
 
 const STATUS_STYLES = {
   todo: "bg-slate-100 text-slate-700",
@@ -61,6 +61,11 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           )}
           {t.parent_id && taskMap[t.parent_id] && (
             <div className="text-xs font-normal text-slate-500 mt-0.5 truncate">↳ {taskMap[t.parent_id].title}</div>
+          )}
+          {t.status !== "done" && blockersOf(t, taskMap).length > 0 && (
+            <span className="inline-flex align-middle ml-1.5 text-amber-600" title={`Waiting on ${blockersOf(t, taskMap).map((b) => b.title).join(", ")}`}>
+              <Lock size={13} weight="fill" aria-label="Blocked" />
+            </span>
           )}
           {(t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
           {!t.sprint_id && t.former_sprint_name && (
