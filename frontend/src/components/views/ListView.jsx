@@ -16,7 +16,7 @@ const PRIO = {
   low: "bg-slate-50 text-slate-500",
 };
 
-export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupByProject = false, statusFilter = "all" }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [] }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
@@ -145,7 +145,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
     );
   };
 
-  if (!groupByProject) {
+  if (groupBy === "none") {
     return (
       <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         {tasks.length === 0 ? (
@@ -157,14 +157,28 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
     );
   }
 
-  // Grouped by project
-  const groups = projects
-    .map((p) => ({ project: p, rows: tasks.filter((t) => t.project_id === p.project_id) }))
-    .filter((g) => g.rows.length > 0);
-  const orphanRows = tasks.filter((t) => !projectMap[t.project_id]);
-  if (orphanRows.length > 0) {
-    groups.push({ project: { project_id: "__none__", name: "No project", key: "—", color: "#94A3B8" }, rows: orphanRows });
+  // Grouped by project, or by tag (a task with two tags shows in both groups)
+  let groups;
+  if (groupBy === "tag") {
+    const tags = tagFilter.length ? [...tagFilter].sort() : [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
+    groups = tags.map((tag) => ({ id: `tag-${tag}`, header: <Tag tag={tag} className="text-sm" />, rows: tasks.filter((t) => (t.tags || []).includes(tag)) }));
+    groups.push({ id: "tag-none", header: <span className="font-display font-semibold text-slate-500">No tag</span>, rows: tasks.filter((t) => !(t.tags || []).length) });
+  } else {
+    const projectHeader = (project) => (
+      <>
+        <div className="w-7 h-7 rounded-md flex items-center justify-center" style={{ background: `${project.color}20`, color: project.color }}>
+          <FolderOpen size={16} weight="duotone" />
+        </div>
+        <span className="font-display font-semibold text-slate-900">{project.name}</span>
+        {project.key && project.key !== "—" && (
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{project.key}</span>
+        )}
+      </>
+    );
+    groups = projects.map((p) => ({ id: p.project_id, header: projectHeader(p), rows: tasks.filter((t) => t.project_id === p.project_id), project: true }));
+    groups.push({ id: "__none__", header: projectHeader({ name: "No project", key: "—", color: "#94A3B8" }), rows: tasks.filter((t) => !projectMap[t.project_id]), project: true });
   }
+  groups = groups.filter((g) => g.rows.length > 0);
 
   if (tasks.length === 0) {
     return (
@@ -176,27 +190,21 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
 
   return (
     <div className="space-y-4">
-      {groups.map(({ project, rows }) => {
-        const isOpen = !collapsed[project.project_id];
+      {groups.map(({ id, header, rows, project }) => {
+        const isOpen = !collapsed[id];
         return (
-          <Collapsible key={project.project_id} open={isOpen} onOpenChange={(o) => setCollapsed((c) => ({ ...c, [project.project_id]: !o }))}>
+          <Collapsible key={id} open={isOpen} onOpenChange={(o) => setCollapsed((c) => ({ ...c, [id]: !o }))}>
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
               <CollapsibleTrigger asChild>
-                <button className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors" data-testid={`project-group-${project.project_id}`}>
+                <button className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors" data-testid={project ? `project-group-${id}` : `group-${id}`}>
                   <CaretDown size={16} className={`text-slate-400 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
-                  <div className="w-7 h-7 rounded-md flex items-center justify-center" style={{ background: `${project.color}20`, color: project.color }}>
-                    <FolderOpen size={16} weight="duotone" />
-                  </div>
-                  <span className="font-display font-semibold text-slate-900">{project.name}</span>
-                  {project.key && project.key !== "—" && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{project.key}</span>
-                  )}
+                  {header}
                   <Badge variant="secondary" className="ml-auto text-xs">{rows.length}</Badge>
                 </button>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="border-t border-slate-100 overflow-x-auto">
-                  <TaskTable rows={rows} showProjectCol={false} />
+                  <TaskTable rows={rows} showProjectCol={!project} />
                 </div>
               </CollapsibleContent>
             </div>

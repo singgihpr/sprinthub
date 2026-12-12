@@ -5,13 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Hash } from "@phosphor-icons/react";
+import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
 import { assigneesOf, unionStatuses } from "@/lib/tasks";
 import TaskDialog from "@/components/TaskDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
+import TagPicker from "@/components/TagPicker";
 import { useSearchParams } from "react-router-dom";
 import ListView from "@/components/views/ListView";
 import BoardView from "@/components/views/BoardView";
@@ -26,6 +25,11 @@ const VIEWS = [
   { key: "calendar", label: "Calendar", icon: CalendarBlank },
   { key: "workload", label: "Workload", icon: Users },
 ];
+const GROUP_OPTIONS = [
+  { value: "none", label: "No grouping" },
+  { value: "project", label: "Group by project" },
+  { value: "tag", label: "Group by tag" },
+];
 
 
 export default function Tasks() {
@@ -34,13 +38,13 @@ export default function Tasks() {
   const canEdit = currentOrg?.role !== "guest";
   const [view, setView] = useState("list");
   const { tasks, projects, members, sprints, load } = useTaskData();
-  const [tagFilter, setTagFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState([]); // any of these tags
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState(() => localStorage.getItem("task_assignee_filter") || "all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sprintFilter, setSprintFilter] = useState("all");
-  const [groupByProject, setGroupByProject] = useState(false);
+  const [groupBy, setGroupBy] = useState(() => localStorage.getItem("task_group_by") || "none");
   const [dialog, setDialog] = useState({ open: false, task: null });
   // The open task lives in the URL (?task=ID) so its link can be shared.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -56,6 +60,7 @@ export default function Tasks() {
   const closeDetail = () => setSearchParams((p) => { p.delete("task"); return p; });
 
   useEffect(() => { localStorage.setItem("task_assignee_filter", assignee); }, [assignee]);
+  useEffect(() => { localStorage.setItem("task_group_by", groupBy); }, [groupBy]);
 
   const filtered = tasks.filter((t) => {
     if (query && !t.title.toLowerCase().includes(query.toLowerCase())) return false;
@@ -63,7 +68,7 @@ export default function Tasks() {
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (sprintFilter === "backlog" && t.sprint_id) return false;
     if (sprintFilter !== "all" && sprintFilter !== "backlog" && t.sprint_id !== sprintFilter) return false;
-    if (tagFilter !== "all" && !(t.tags || []).includes(tagFilter)) return false;
+    if (tagFilter.length && !tagFilter.some((tag) => (t.tags || []).includes(tag))) return false;
     const who = assigneesOf(t);
     if (assignee === "all") return true;
     if (assignee === "me") return who.includes(user?.user_id);
@@ -74,11 +79,10 @@ export default function Tasks() {
   const statusList = unionStatuses(projectFilter === "all" ? projects : projects.filter((p) => p.project_id === projectFilter));
   const statusOrder = statusList.map((s) => s.key);
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
-  const tagOptions = [{ value: "all", label: "All tags" },
-    ...[...new Set(tasks.flatMap((t) => t.tags || []))].sort().map((t) => ({ value: t, label: `#${t}` }))];
+  const allTags = [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
 
   const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load };
-  const listProps = { ...props, groupByProject, statusFilter };
+  const listProps = { ...props, groupBy, statusFilter, tagFilter };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
   const statusOptions = [{ value: "all", label: "All statuses" }, ...statusList.map((s) => ({ value: s.key, label: s.label }))];
@@ -122,10 +126,9 @@ export default function Tasks() {
         </Tabs>
         <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
           {view === "list" && (
-            <div className="flex items-center gap-2 mr-1 px-3 h-10 rounded-md border border-slate-200 bg-white" data-testid="group-by-project-wrap">
-              <Switch id="group-by-project" checked={groupByProject} onCheckedChange={setGroupByProject} data-testid="group-by-project-toggle" />
-              <Label htmlFor="group-by-project" className="text-sm text-slate-600 cursor-pointer whitespace-nowrap">Group by project</Label>
-            </div>
+            <Combobox value={groupBy} onValueChange={setGroupBy} options={GROUP_OPTIONS}
+              icon={<Stack size={14} className="mr-1 text-slate-400 shrink-0" />}
+              className="h-10 w-full sm:w-44 bg-white" data-testid="group-by" />
           )}
           <Combobox value={projectFilter} onValueChange={setProjectFilter} options={projectOptions}
             icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />}
@@ -136,10 +139,11 @@ export default function Tasks() {
           <Combobox value={sprintFilter} onValueChange={setSprintFilter} options={sprintOptions}
             icon={<Rocket size={14} className="mr-1 text-slate-400 shrink-0" />}
             className="h-10 w-full sm:w-48 bg-white" data-testid="sprint-filter" />
-          {tagOptions.length > 1 && (
-            <Combobox value={tagFilter} onValueChange={setTagFilter} options={tagOptions}
-              icon={<Hash size={14} className="mr-1 text-slate-400 shrink-0" />}
-              className="h-10 w-full sm:w-40 bg-white" data-testid="tag-filter" />
+          {allTags.length > 0 && (
+            <div className="w-full sm:w-auto sm:min-w-40 sm:max-w-72">
+              <TagPicker value={tagFilter} onChange={setTagFilter} allTags={allTags} creatable={false}
+                placeholder="All tags" className="min-h-10 bg-white" data-testid="tag-filter" />
+            </div>
           )}
           <Combobox value={assignee} onValueChange={setAssignee} options={assigneeOptions}
             icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />}
