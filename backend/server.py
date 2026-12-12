@@ -212,6 +212,12 @@ class TaskCreate(BaseModel):
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = 0
     repeat: Optional[Literal["none", "daily", "weekly", "monthly"]] = "none"
+    parent_id: Optional[str] = None  # set to create a subtask
+
+class ChecklistItem(BaseModel):
+    id: str = Field(..., min_length=1, max_length=40)
+    text: str = Field(..., min_length=1, max_length=500)
+    done: bool = False
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
@@ -224,6 +230,7 @@ class TaskUpdate(BaseModel):
     start_date: Optional[str] = None
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = None
+    checklist: Optional[List[ChecklistItem]] = Field(None, max_length=200)
 
 # Fields a client may clear by sending null.
 TASK_NULLABLE = {"assignee_id", "sprint_id", "start_date", "due_date"}
@@ -782,6 +789,29 @@ async def delete_sprint(org_id: str, sprint_id: str, user: dict = Depends(get_cu
 # ----------------------
 # Tasks
 # ----------------------
+# Fields whose changes are written to the task activity log.
+ACTIVITY_FIELDS = ["title", "description", "status", "priority", "type", "assignee_id",
+                   "sprint_id", "start_date", "due_date", "estimate_hours"]
+
+async def log_activity(org_id: str, task_id: str, user_id: str, action: str, **extra):
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": task_id,
+        "user_id": user_id, "action": action, "created_at": now_utc().isoformat(), **extra,
+    })
+
+def checklist_changes(old: list, new: list) -> list:
+    """Describe checklist edits as (action, text) pairs."""
+    old_by_id = {i["id"]: i for i in old or []}
+    new_ids = {i["id"] for i in new}
+    out = [("checklist_removed", i["text"]) for i in old or [] if i["id"] not in new_ids]
+    for i in new:
+        before = old_by_id.get(i["id"])
+        if before is None:
+            out.append(("checklist_added", i["text"]))
+        elif before.get("done") != i["done"]:
+            out.append(("checklist_checked" if i["done"] else "checklist_unchecked", i["text"]))
+    return out
+
 @api.get("/orgs/{org_id}/tasks")
 async def list_tasks(org_id: str, user: dict = Depends(get_current_user)):
     m = await ensure_member(org_id, user["user_id"])
@@ -795,6 +825,13 @@ async def list_tasks(org_id: str, user: dict = Depends(get_current_user)):
 async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     await require_project_access(org_id, body.project_id, user)
+    if body.parent_id:
+        parent = await require_task_access(org_id, body.parent_id, user)
+        if parent.get("parent_id"):
+            raise HTTPException(status_code=400, detail="Subtasks cannot have subtasks")
+        if parent["project_id"] != body.project_id:
+            raise HTTPException(status_code=400, detail="A subtask must be in its parent's project")
+        body.repeat = "none"
     repeat = body.repeat or "none"
     recurring_id = new_id("rec") if repeat in ("daily", "weekly", "monthly") else None
     doc = {
@@ -809,10 +846,14 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "recurring_id": recurring_id, "repeat": repeat,
         "created_by": user["user_id"], "created_at": now_utc().isoformat(),
         "updated_at": now_utc().isoformat(),
-        "completed_at": None
+        "completed_at": None,
+        "parent_id": body.parent_id, "checklist": [],
     }
     await db.tasks.insert_one(dict(doc))
     doc.pop("_id", None)
+    await log_activity(org_id, doc["task_id"], user["user_id"], "created")
+    if body.parent_id:
+        await log_activity(org_id, body.parent_id, user["user_id"], "subtask_added", text=body.title)
     if recurring_id:
         base = body.start_date or now_utc().date().isoformat()
         try:
@@ -854,7 +895,7 @@ async def stop_recurring(org_id: str, recurring_id: str, user: dict = Depends(ge
 @api.patch("/orgs/{org_id}/tasks/{task_id}")
 async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
-    await require_task_access(org_id, task_id, user)
+    task = await require_task_access(org_id, task_id, user)
     updates = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in TASK_NULLABLE}
     updates["updated_at"] = now_utc().isoformat()
     if updates.get("status") == "done":
@@ -864,14 +905,32 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
+    for f in ACTIVITY_FIELDS:
+        if f in updates and updates[f] != task.get(f):
+            if f == "description":  # long text: record that it changed, not the text
+                await log_activity(org_id, task_id, user["user_id"], "updated", field=f)
+            else:
+                await log_activity(org_id, task_id, user["user_id"], "updated", field=f, old=task.get(f), new=updates[f])
+    if "checklist" in updates:
+        for action, text in checklist_changes(task.get("checklist"), updates["checklist"]):
+            await log_activity(org_id, task_id, user["user_id"], action, text=text)
     return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/activity")
+async def task_activity(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    return await db.task_activity.find({"org_id": org_id, "task_id": task_id}, {"_id": 0}).sort("created_at", 1).to_list(1000)
 
 @api.delete("/orgs/{org_id}/tasks/{task_id}")
 async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     await require_task_access(org_id, task_id, user)
-    await db.tasks.delete_one({"task_id": task_id, "org_id": org_id})
-    await db.time_entries.delete_many({"task_id": task_id})
+    # Subtasks go with their parent.
+    subs = await db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0, "task_id": 1}).to_list(1000)
+    ids = [task_id] + [t["task_id"] for t in subs]
+    await db.tasks.delete_many({"org_id": org_id, "task_id": {"$in": ids}})
+    await db.time_entries.delete_many({"task_id": {"$in": ids}})
+    await db.task_activity.delete_many({"task_id": {"$in": ids}})
     return {"ok": True}
 
 # ----------------------

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,8 @@ import IconAction from "@/components/IconAction";
 import TaskComments from "@/components/TaskComments";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
-import { Play, Trash, LinkSimple, Clock, ArrowsClockwise } from "@phosphor-icons/react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X } from "@phosphor-icons/react";
 
 const STATUS = [
   { value: "todo", label: "To Do" },
@@ -26,6 +27,40 @@ const TYPE = ["task", "routine", "bug", "story"].map((v) => ({ value: v, label: 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 const fmtMin = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
 const initials = (m) => (m?.name || m?.email || "?").slice(0, 2).toUpperCase();
+const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.value, s.label]));
+const FIELD_LABEL = {
+  status: "status", priority: "priority", type: "type", assignee_id: "assignee", sprint_id: "sprint",
+  start_date: "start date", due_date: "due date", estimate_hours: "estimate",
+};
+
+// One readable sentence per activity entry.
+function describeActivity(a, memberMap, sprintMap) {
+  const q = (x) => `“${x}”`;
+  const val = (f, v) => {
+    if (v === null || v === undefined || v === "") {
+      return { assignee_id: "Unassigned", sprint_id: "Backlog" }[f] || "none";
+    }
+    if (f === "status") return STATUS_LABEL[v] || v;
+    if (f === "priority" || f === "type") return cap(String(v));
+    if (f === "assignee_id") return memberMap[v]?.name || memberMap[v]?.email || "a former member";
+    if (f === "sprint_id") return sprintMap[v]?.name || "a deleted sprint";
+    if (f === "estimate_hours") return `${v}h`;
+    return String(v);
+  };
+  switch (a.action) {
+    case "created": return "created this task";
+    case "subtask_added": return `added subtask ${q(a.text)}`;
+    case "checklist_added": return `added checklist item ${q(a.text)}`;
+    case "checklist_removed": return `removed checklist item ${q(a.text)}`;
+    case "checklist_checked": return `completed ${q(a.text)}`;
+    case "checklist_unchecked": return `reopened ${q(a.text)}`;
+    case "updated":
+      if (a.field === "description") return "updated the description";
+      if (a.field === "title") return `renamed the task to ${q(a.new)}`;
+      return `changed ${FIELD_LABEL[a.field] || a.field} from ${val(a.field, a.old)} to ${val(a.field, a.new)}`;
+    default: return a.action;
+  }
+}
 
 function Field({ label, children }) {
   return (
@@ -36,14 +71,22 @@ function Field({ label, children }) {
   );
 }
 
-export default function TaskDetailPanel({ task, open, onOpenChange, projects, members, sprints, onChanged }) {
+export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open, onOpenChange, projects, members, sprints, onChanged }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const [t, setT] = useState(task);
   const [entries, setEntries] = useState([]);
   const [log, setLog] = useState({ minutes: "", note: "" });
+  const [activity, setActivity] = useState([]);
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const [newItem, setNewItem] = useState("");
+  const [newSubtask, setNewSubtask] = useState("");
 
-  useEffect(() => { setT(task); }, [task]);
+  // Saves run one after another so they reach the server in order.
+  const queue = useRef(Promise.resolve());
+  const pending = useRef(0);
+  // A list reload must not overwrite edits that are still being saved.
+  useEffect(() => { if (pending.current === 0) setT(task); }, [task]);
 
   const loadEntries = useCallback(async () => {
     if (!task || !currentOrg) return;
@@ -51,7 +94,13 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
     setEntries(data);
   }, [task?.task_id, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (open) loadEntries(); }, [open, loadEntries]);
+  const loadActivity = useCallback(async () => {
+    if (!task || !currentOrg) return;
+    const { data } = await api.get(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}/activity`);
+    setActivity(data);
+  }, [task?.task_id, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (open) { loadEntries(); loadActivity(); setShowAllActivity(false); } }, [open, loadEntries, loadActivity]);
 
   if (!t) return null;
 
@@ -60,19 +109,23 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
   const project = projects.find((p) => p.project_id === t.project_id);
   const sprint = sprints.find((s) => s.sprint_id === t.sprint_id);
   const creator = memberMap[t.created_by];
+  const sprintMap = Object.fromEntries(sprints.map((s) => [s.sprint_id, s]));
+  const parent = allTasks.find((x) => x.task_id === t.parent_id);
+  const subtasks = allTasks.filter((x) => x.parent_id === t.task_id);
+  const checklist = t.checklist || [];
 
-  // Save one or more fields at once; roll back on failure.
-  const save = async (fields) => {
-    const prev = t;
-    setT({ ...t, ...fields });
-    try {
-      const { data } = await api.patch(base, fields);
-      setT(data);
-      onChanged?.();
-    } catch {
-      setT(prev);
-      toast.error("Could not save the change");
-    }
+  // Save one or more fields: show the change at once, then send it after earlier saves.
+  const save = (fields) => {
+    setT((cur) => ({ ...cur, ...fields }));
+    pending.current += 1;
+    queue.current = queue.current
+      .then(() => api.patch(base, fields))
+      .then(({ data }) => { if (pending.current === 1) setT(data); })
+      .catch(() => toast.error("Could not save the change"))
+      .finally(() => {
+        pending.current -= 1;
+        if (pending.current === 0) { onChanged?.(); loadActivity(); }
+      });
   };
   const saveText = (key, value) => {
     const v = key === "title" ? value.trim() : value;
@@ -91,7 +144,8 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
     toast.success("Link copied");
   };
   const del = async () => {
-    if (!window.confirm("Delete this task?")) return;
+    const msg = subtasks.length ? `Delete this task and its ${subtasks.length} subtask(s)?` : "Delete this task?";
+    if (!window.confirm(msg)) return;
     await api.delete(base);
     onOpenChange(false);
     onChanged?.();
@@ -104,6 +158,32 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
     setLog({ minutes: "", note: "" });
     setT({ ...t, logged_minutes: (t.logged_minutes || 0) + minutes });
     loadEntries();
+    onChanged?.();
+  };
+
+  const addItem = (e) => {
+    e.preventDefault();
+    const text = newItem.trim();
+    if (!text) return;
+    save({ checklist: [...checklist, { id: Math.random().toString(36).slice(2, 10), text, done: false }] });
+    setNewItem("");
+  };
+  const toggleItem = (id) => save({ checklist: checklist.map((i) => (i.id === id ? { ...i, done: !i.done } : i)) });
+  const removeItem = (id) => save({ checklist: checklist.filter((i) => i.id !== id) });
+
+  const addSubtask = async (e) => {
+    e.preventDefault();
+    const title = newSubtask.trim();
+    if (!title) return;
+    await api.post(`/orgs/${currentOrg.org_id}/tasks`, {
+      title, project_id: t.project_id, sprint_id: t.sprint_id || null, parent_id: t.task_id,
+    });
+    setNewSubtask("");
+    onChanged?.();
+    loadActivity();
+  };
+  const toggleSubtask = async (st) => {
+    await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: st.status === "done" ? "todo" : "done" });
     onChanged?.();
   };
 
@@ -123,6 +203,12 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
           <div className="min-w-0 flex-1 text-xs text-slate-500 truncate">
             <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 mr-1.5">{project?.key || "—"}</span>
             {project?.name} <span className="mx-1">›</span> {sprint?.name || "Backlog"}
+            {parent && (
+              <>
+                <span className="mx-1">›</span>
+                <button type="button" onClick={() => onOpenTask?.(parent)} className="hover:text-indigo-600 hover:underline" data-testid="detail-parent-link">{parent.title}</button>
+              </>
+            )}
           </div>
           {canEdit && <IconAction label="Start timer" onClick={startTimer} data-testid="detail-start-timer"><Play size={16} /></IconAction>}
           <IconAction label="Copy link" onClick={copyLink} data-testid="detail-copy-link"><LinkSimple size={16} /></IconAction>
@@ -194,6 +280,69 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
             />
           </section>
 
+          {/* Subtasks (one level deep) */}
+          {!t.parent_id && (
+            <section data-testid="detail-subtasks">
+              <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5">
+                <TreeStructure size={16} /> Subtasks
+                {subtasks.length > 0 && <span className="font-normal text-slate-500">{subtasks.filter((x) => x.status === "done").length}/{subtasks.length}</span>}
+              </h3>
+              {subtasks.length > 0 && (
+                <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md mb-2">
+                  {subtasks.map((st) => {
+                    const a = memberMap[st.assignee_id];
+                    return (
+                      <li key={st.task_id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                        <Checkbox checked={st.status === "done"} disabled={!canEdit} onCheckedChange={() => toggleSubtask(st)} aria-label={`Mark ${st.title} done`} />
+                        <button type="button" onClick={() => onOpenTask?.(st)} className={`flex-1 text-left truncate hover:text-indigo-600 hover:underline ${st.status === "done" ? "line-through text-slate-400" : "text-slate-800"}`}>{st.title}</button>
+                        <span className="text-xs text-slate-500 shrink-0">{STATUS_LABEL[st.status] || st.status}</span>
+                        {a && <Avatar className="h-6 w-6"><AvatarImage src={a.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{initials(a)}</AvatarFallback></Avatar>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {canEdit && (
+                <form onSubmit={addSubtask} className="flex gap-2">
+                  <Input placeholder="Add a subtask…" value={newSubtask} onChange={(e) => setNewSubtask(e.target.value)} className="h-9" aria-label="New subtask" data-testid="detail-subtask-input" />
+                  <Button type="submit" variant="outline" className="h-9">Add</Button>
+                </form>
+              )}
+            </section>
+          )}
+
+          {/* Checklist */}
+          <section data-testid="detail-checklist">
+            <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5">
+              <ListChecks size={16} /> Checklist
+              {checklist.length > 0 && <span className="font-normal text-slate-500">{checklist.filter((i) => i.done).length}/{checklist.length}</span>}
+            </h3>
+            {checklist.length > 0 && (
+              <>
+                <Progress value={(checklist.filter((i) => i.done).length / checklist.length) * 100} className="h-1.5 mb-2" />
+                <ul className="space-y-1 mb-2">
+                  {checklist.map((i) => (
+                    <li key={i.id} className="group flex items-center gap-3 px-1 py-1 text-sm rounded hover:bg-slate-50">
+                      <Checkbox checked={i.done} disabled={!canEdit} onCheckedChange={() => toggleItem(i.id)} aria-label={i.text} />
+                      <span className={`flex-1 ${i.done ? "line-through text-slate-400" : "text-slate-800"}`}>{i.text}</span>
+                      {canEdit && (
+                        <button type="button" onClick={() => removeItem(i.id)} className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-400 hover:text-red-600" aria-label={`Remove ${i.text}`}>
+                          <X size={14} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {canEdit && (
+              <form onSubmit={addItem} className="flex gap-2">
+                <Input placeholder="Add an item…" value={newItem} onChange={(e) => setNewItem(e.target.value)} className="h-9" aria-label="New checklist item" data-testid="detail-checklist-input" />
+                <Button type="submit" variant="outline" className="h-9">Add</Button>
+              </form>
+            )}
+          </section>
+
           {/* Time tracking */}
           <section>
             <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5"><Clock size={16} /> Time tracking</h3>
@@ -234,6 +383,29 @@ export default function TaskDetailPanel({ task, open, onOpenChange, projects, me
             <p>Updated {fmtDate(t.updated_at)}</p>
             {t.status === "done" && t.completed_at && <p>Completed {fmtDate(t.completed_at)}</p>}
           </section>
+
+          {/* Activity */}
+          {activity.length > 0 && (
+            <section data-testid="detail-activity">
+              <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5"><ClockCounterClockwise size={16} /> Activity</h3>
+              {activity.length > 6 && !showAllActivity && (
+                <button type="button" onClick={() => setShowAllActivity(true)} className="text-xs text-indigo-600 hover:underline mb-2">
+                  Show {activity.length - 6} earlier
+                </button>
+              )}
+              <ul className="space-y-1.5">
+                {(showAllActivity ? activity : activity.slice(-6)).map((a) => {
+                  const m = memberMap[a.user_id];
+                  return (
+                    <li key={a.activity_id} className="text-xs text-slate-600 flex gap-2">
+                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, memberMap, sprintMap)}</span>
+                      <span className="text-slate-400 shrink-0">{fmtDate(a.created_at)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           {/* Comments */}
           <section>

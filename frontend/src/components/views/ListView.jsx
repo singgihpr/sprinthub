@@ -23,12 +23,14 @@ const PRIO = {
   low: "bg-slate-50 text-slate-500",
 };
 
-export default function ListView({ tasks, projects, members, onEdit, reload, groupByProject = false, statusFilter = "all" }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupByProject = false, statusFilter = "all" }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const [collapsed, setCollapsed] = useState({});
+  const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
+  const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
 
   const startTimer = async (task) => {
     await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
@@ -49,6 +51,14 @@ export default function ListView({ tasks, projects, members, onEdit, reload, gro
           <button type="button" onClick={() => onEdit(t)} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${t.task_id}`}>
             {t.title}
           </button>
+          {subtasksOf(t.task_id).length > 0 && (
+            <Badge variant="secondary" className="ml-2 text-[10px] font-normal" title="Subtasks done">
+              {subtasksOf(t.task_id).filter((x) => x.status === "done").length}/{subtasksOf(t.task_id).length} subtasks
+            </Badge>
+          )}
+          {t.parent_id && taskMap[t.parent_id] && (
+            <div className="text-xs font-normal text-slate-500 mt-0.5 truncate">↳ {taskMap[t.parent_id].title}</div>
+          )}
           {!t.sprint_id && t.former_sprint_name && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" data-testid={`former-sprint-tag-${t.task_id}`}>
               from {t.former_sprint_name}

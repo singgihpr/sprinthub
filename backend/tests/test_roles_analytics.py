@@ -1,4 +1,4 @@
-"""Roles, guest read-only access, task detail updates and the Analytics period count.
+"""Roles, guest read-only access, task detail (activity, checklist, subtasks) and the Analytics period count.
 
 Runs against a live stack and creates throwaway users and workspaces:
     docker compose exec -T -e BASE_URL=http://localhost:8000 backend python - < backend/tests/test_roles_analytics.py
@@ -65,6 +65,27 @@ def main():
     entries = guest.get(f"{BASE}/orgs/{oid}/time-entries", params={"task_id": task}).json()
     assert [e["task_id"] for e in entries] == [task], entries
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{other}")
+
+    # Activity log, checklist and subtasks.
+    acts = owner.get(f"{base}/activity").json()
+    assert acts[0]["action"] == "created", acts
+    assert any(a.get("field") == "assignee_id" and a["new"] is None for a in acts), acts
+    owner.patch(base, json={"checklist": [{"id": "a", "text": "Write", "done": False}]})
+    t = owner.patch(base, json={"checklist": [{"id": "a", "text": "Write", "done": True}]}).json()
+    assert t["checklist"] == [{"id": "a", "text": "Write", "done": True}], t
+    assert guest.patch(base, json={"checklist": []}).status_code == 403
+    actions = [a["action"] for a in owner.get(f"{base}/activity").json()]
+    assert actions[-2:] == ["checklist_added", "checklist_checked"], actions
+    sub = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "S", "project_id": prj, "parent_id": task}).json()
+    assert sub["parent_id"] == task
+    r = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "SS", "project_id": prj, "parent_id": sub["task_id"]})
+    assert r.status_code == 400, r.status_code  # one level only
+    parent = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Parent", "project_id": prj}).json()["task_id"]
+    child = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Child", "project_id": prj, "parent_id": parent}).json()["task_id"]
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{parent}")
+    ids = [x["task_id"] for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json()]
+    assert parent not in ids and child not in ids, ids  # subtasks go with the parent
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{sub['task_id']}")
 
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success

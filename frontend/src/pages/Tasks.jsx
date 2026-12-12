@@ -88,7 +88,7 @@ export default function Tasks() {
     return t.assignee_id === assignee;
   });
 
-  const props = { tasks: filtered, projects, members, sprints, onEdit: openDetail, reload: load };
+  const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load };
   const listProps = { ...props, groupByProject, statusFilter };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
@@ -172,7 +172,8 @@ export default function Tasks() {
       />
       <TaskDetailPanel
         open={Boolean(detailTask)} onOpenChange={(o) => { if (!o) closeDetail(); }}
-        task={detailTask} projects={projects} members={members} sprints={sprints}
+        task={detailTask} allTasks={tasks} onOpenTask={openDetail}
+        projects={projects} members={members} sprints={sprints}
         onChanged={load}
       />
     </div>
