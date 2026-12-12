@@ -14,6 +14,7 @@ import bcrypt
 import jwt
 import httpx
 from datetime import datetime, timezone, timedelta, date
+from zoneinfo import ZoneInfo
 import calendar as _calendar
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, BackgroundTasks
@@ -48,6 +49,12 @@ logger = logging.getLogger("sprinthub")
 # ----------------------
 def new_id(prefix: str = "id") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+# Calendar dates (recurring tasks) follow the team's clock, not UTC.
+APP_TZ = ZoneInfo(os.environ.get("APP_TIMEZONE", "Asia/Jakarta"))
+
+def local_today() -> date:
+    return datetime.now(APP_TZ).date()
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -1049,11 +1056,11 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
             "created_at": now_utc().isoformat(), "updated_at": now_utc().isoformat(), "completed_at": None,
         })
     if recurring_id:
-        base = body.start_date or now_utc().date().isoformat()
+        base = body.start_date or local_today().isoformat()
         try:
             base_date = date.fromisoformat(base)
         except ValueError:
-            base_date = now_utc().date()
+            base_date = local_today()
         next_start = _advance_date(base_date, repeat)
         await db.recurring_tasks.insert_one({
             "recurring_id": recurring_id, "org_id": org_id, "project_id": body.project_id,
@@ -2088,26 +2095,42 @@ def _advance_date(d: date, freq: str) -> date:
     return d + timedelta(days=1)
 
 
+# A new occurrence copies the latest task of its series, so edits to that
+# task (assignees, tags, checklist, ...) carry over to the next one.
 async def _spawn_recurring():
-    today = now_utc().date()
+    today = local_today()
     templates = await db.recurring_tasks.find({"active": True}).to_list(1000)
     for tpl in templates:
         try:
             next_start = date.fromisoformat(tpl["next_start"])
         except (ValueError, KeyError):
             continue
+        if next_start > today:
+            continue
+        latest = await db.tasks.find_one({"recurring_id": tpl["recurring_id"], "org_id": tpl["org_id"]}, {"_id": 0},
+                                         sort=[("start_date", -1), ("created_at", -1)])
+        src = latest or tpl  # the series' tasks were all deleted: fall back to the schedule
+        project = await db.projects.find_one({"project_id": src["project_id"]}, {"_id": 0})
+        if not project:
+            continue
+        first = pick_status(project, None, "todo")
+        assignee_ids = src.get("assignee_ids") or ([src["assignee_id"]] if src.get("assignee_id") else [])
         guard = 0
-        first = pick_status(await db.projects.find_one({"project_id": tpl["project_id"]}, {"_id": 0}), None, "todo")
         while next_start <= today and guard < 366:
             guard += 1
             task_doc = {
                 "task_id": new_id("tsk"), "org_id": tpl["org_id"],
-                "project_id": tpl["project_id"], "title": tpl["title"],
-                "description": tpl.get("description", ""), "status": first["key"], "status_category": first["category"],
-                "priority": tpl.get("priority", "medium"), "type": tpl.get("type", "routine"),
-                "assignee_id": tpl.get("assignee_id"), "sprint_id": tpl.get("sprint_id"),
+                "project_id": src["project_id"], "title": src["title"],
+                "description": src.get("description") or "", "status": first["key"], "status_category": first["category"],
+                "priority": src.get("priority") or "medium", "type": src.get("type") or "routine",
+                "points": src.get("points"), "custom_values": src.get("custom_values") or {},
+                "assignee_id": assignee_ids[0] if assignee_ids else None, "assignee_ids": assignee_ids,
+                "watcher_ids": src.get("watcher_ids") or [], "tags": src.get("tags") or [],
+                "sprint_id": src.get("sprint_id"),
                 "start_date": next_start.isoformat(), "due_date": next_start.isoformat(),
-                "estimate_hours": tpl.get("estimate_hours", 0), "logged_minutes": 0,
+                "estimate_hours": src.get("estimate_hours") or 0, "logged_minutes": 0,
+                "checklist": [{"id": new_id("ci"), "text": i["text"], "done": False} for i in src.get("checklist") or []],
+                "parent_id": None,
                 "recurring_id": tpl["recurring_id"], "repeat": tpl["frequency"],
                 "created_by": tpl.get("created_by"), "created_at": now_utc().isoformat(),
                 "updated_at": now_utc().isoformat(), "completed_at": None,

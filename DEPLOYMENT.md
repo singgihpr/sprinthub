@@ -130,21 +130,22 @@ sudo systemctl reload caddy
 
 Open `80` and `443` (Caddy needs `80` for the certificate challenge and the HTTPS redirect) and close `8030`, point DNS at the VM, Caddy fetches and renews the cert.
 
-## 8. Cron endpoints (optional)
+## 8. Cron jobs
 
-`/api/cron/weekly-digest` and `/api/cron/spawn-recurring` need `WEBHOOK_CRON_SECRET` in `.env`. Drive them from any scheduler:
+Two jobs need a scheduler: `spawn-recurring` creates the next occurrence of repeating tasks (daily, weekly, monthly), and `weekly-digest` emails the overdue summary. Both need `WEBHOOK_CRON_SECRET` in `.env` (`openssl rand -hex 32`). `ops/run-cron.sh <job>` reads the secret from `.env` and calls the endpoint; the `X-Webhook-Id` it sends is the job name plus the WIB date, so a second run the same day does nothing.
+
+Install once on the server:
 
 ```bash
-curl -sf -X POST http://localhost:8030/api/cron/weekly-digest \
-  -H "Authorization: Bearer $WEBHOOK_CRON_SECRET" \
-  -H "X-Webhook-Id: $(date +%Y-%m-%d)"
+cat > /etc/cron.d/sprinthub-cron <<'CRON'
+# 00:05 WIB = 17:05 UTC: repeating tasks for the new day
+5 17 * * * root /opt/sprinthub/ops/run-cron.sh spawn-recurring >> /var/log/sprinthub-cron.log 2>&1
+# Monday 08:00 WIB = Monday 01:00 UTC: weekly digest email
+0 1 * * 1 root /opt/sprinthub/ops/run-cron.sh weekly-digest >> /var/log/sprinthub-cron.log 2>&1
+CRON
 ```
 
-`X-Webhook-Id` is the idempotency key (stored in `cron_runs`) — reuse the same value and the job no-ops. Host crontab example, Mondays 08:00:
-
-```
-0 8 * * 1 WEBHOOK_CRON_SECRET=... curl -sf -X POST http://localhost:8030/api/cron/weekly-digest -H "Authorization: Bearer $WEBHOOK_CRON_SECRET" -H "X-Webhook-Id: digest-$(date +\%Y\%m\%d)"
-```
+Check with `tail /var/log/sprinthub-cron.log`. Dates for repeating tasks use `APP_TIMEZONE` (default `Asia/Jakarta`). A new occurrence copies the latest task of its series (title, description, assignees, watchers, tags, checklist with items unchecked, points, custom fields, sprint, estimate), so edit the latest task to change the following ones.
 
 ## 9. Operations
 

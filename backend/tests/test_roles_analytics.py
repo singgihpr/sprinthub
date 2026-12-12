@@ -219,6 +219,29 @@ def main():
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{att_task}")
     assert owner.get(f"{abase}/{up['attachment_id']}").status_code == 404
 
+    # Recurring: the next occurrence copies the latest task of the series.
+    import time, datetime as dt
+    from zoneinfo import ZoneInfo
+    today = dt.datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    rec = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Standup", "project_id": prj, "repeat": "daily",
+                     "start_date": (today - dt.timedelta(days=1)).isoformat()}).json()
+    owner.patch(f"{BASE}/orgs/{oid}/tasks/{rec['task_id']}", json={
+        "title": "Daily standup", "tags": ["meeting"], "assignee_ids": [member.user_id], "points": 1,
+        "checklist": [{"id": "c1", "text": "Blockers", "done": True}]})
+    cron = httpx.post(f"{BASE}/cron/spawn-recurring", headers={
+        "Authorization": f"Bearer {os.environ['WEBHOOK_CRON_SECRET']}", "X-Webhook-Id": f"test-{rec['task_id']}"})
+    assert cron.json().get("queued"), cron.text
+    for _ in range(20):
+        series = [t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t.get("recurring_id") == rec["recurring_id"]]
+        if len(series) > 1:
+            break
+        time.sleep(0.5)
+    new = next(t for t in series if t["task_id"] != rec["task_id"])
+    assert new["start_date"] == today.isoformat() and new["title"] == "Daily standup", new
+    assert new["tags"] == ["meeting"] and new["assignee_ids"] == [member.user_id] and new["points"] == 1, new
+    assert [(i["text"], i["done"]) for i in new["checklist"]] == [("Blockers", False)], new["checklist"]
+    owner.delete(f"{BASE}/orgs/{oid}/recurring/{rec['recurring_id']}")
+
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()
