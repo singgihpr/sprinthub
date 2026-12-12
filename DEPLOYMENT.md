@@ -170,13 +170,25 @@ docker compose exec -T mongo mongodump --archive --gzip --db sprinthub > backup-
 gunzip -c backup-2026-01-01.gz | docker compose exec -T mongo mongorestore --archive --gzip
 ```
 
-Task attachments live in the `uploads` volume, not in Mongo, so `deploy.sh` does not back them up. Each file is limited to 25 MB and each workspace to `ATTACHMENT_QUOTA_MB` (default 2048). Back the files up separately:
+Task attachments live in the `uploads` volume, not in Mongo, so `deploy.sh` does not back them up. Each file is limited to 25 MB and each workspace to `ATTACHMENT_QUOTA_MB` (default 2048).
+
+`ops/backup-uploads.sh` takes a daily snapshot into `/root/backups/uploads/YYYY-MM-DD` and keeps the last 14. Unchanged files are hard links, so a snapshot only costs the space of new files. It skips (and logs) when less than 2 GB is free. Install it once on the server:
 
 ```bash
-docker compose exec -T backend tar -czf - -C /data uploads > uploads-$(date +%F).tgz
-# restore:
-docker compose exec -T backend tar -xzf - -C /data < uploads-2026-01-01.tgz
+cat > /etc/cron.d/sprinthub-uploads <<'CRON'
+# 02:30 WIB = 19:30 UTC
+30 19 * * * root flock -n /run/sprinthub-uploads.lock /opt/sprinthub/ops/backup-uploads.sh >> /var/log/sprinthub-uploads-backup.log 2>&1
+CRON
 ```
+
+Check: `tail /var/log/sprinthub-uploads-backup.log` and `ls /root/backups/uploads`. Restore one snapshot (the files belong to the container user, uid 10001):
+
+```bash
+rsync -a /root/backups/uploads/2026-01-01/ /var/lib/docker/volumes/sprinthub_uploads/_data/
+chown -R 10001 /var/lib/docker/volumes/sprinthub_uploads/_data
+```
+
+These snapshots sit on the same disk as the app. They protect against deleted files, not against losing the server: for that, also enable Linode Backups or copy `/root/backups` off the server.
 
 ## Deploy from local
 
