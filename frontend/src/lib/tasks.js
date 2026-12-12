@@ -82,6 +82,8 @@ export function describeActivity(a, maps = {}) {
     case "waiting_on_removed": return `removed the wait on ${q(a.text)}`;
     case "blocking_added": return `marked this task as blocking ${q(a.text)}`;
     case "subtask_added": return `added subtask ${q(a.text)}`;
+    case "attachment_added": return `attached ${q(a.text)}`;
+    case "attachment_removed": return `removed attachment ${q(a.text)}`;
     case "custom_field_updated": return a.new === null || a.new === undefined ? `cleared ${a.text}` : `set ${a.text} to ${q(a.new === true ? "yes" : a.new === false ? "no" : a.new)}`;
     case "checklist_added": return `added checklist item ${q(a.text)}`;
     case "checklist_removed": return `removed checklist item ${q(a.text)}`;

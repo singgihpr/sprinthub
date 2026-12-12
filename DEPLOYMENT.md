@@ -5,7 +5,7 @@ Sprint Hub runs as three containers behind one port:
 | Service | Image / build | Exposed | Notes |
 | --- | --- | --- | --- |
 | `web` | `frontend/Dockerfile` → nginx:1.27-alpine | `8030` (container port 80) | Serves the CRA build, proxies `/api/` → `backend:8000`, SPA fallback |
-| `backend` | `backend/Dockerfile` → python:3.11-slim | internal only | `uvicorn server:app` on 8000, non-root |
+| `backend` | `backend/Dockerfile` → python:3.11-slim | internal only | `uvicorn server:app` on 8000, non-root. Named volume `uploads` at `/data/uploads` holds task attachments |
 | `mongo` | `mongo:7` | internal only | Named volume `mongo_data` |
 
 Files that make this work: `docker-compose.yml`, `backend/Dockerfile`, `backend/.dockerignore`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/nginx.conf`, `.env.example`.
@@ -170,6 +170,14 @@ docker compose exec -T mongo mongodump --archive --gzip --db sprinthub > backup-
 gunzip -c backup-2026-01-01.gz | docker compose exec -T mongo mongorestore --archive --gzip
 ```
 
+Task attachments live in the `uploads` volume, not in Mongo, so `deploy.sh` does not back them up. Each file is limited to 25 MB and each workspace to `ATTACHMENT_QUOTA_MB` (default 2048). Back the files up separately:
+
+```bash
+docker compose exec -T backend tar -czf - -C /data uploads > uploads-$(date +%F).tgz
+# restore:
+docker compose exec -T backend tar -xzf - -C /data < uploads-2026-01-01.tgz
+```
+
 ## Deploy from local
 
 Production (`sprinthub.salamsolusi.com`) is a git checkout in `/opt/sprinthub` on the Linode, behind the host nginx (TLS via Certbot, `proxy_pass http://127.0.0.1:8030`). The `web` port is bound to `127.0.0.1` so it is only reachable through nginx.
@@ -217,12 +225,12 @@ Then `git checkout main` on the server before the next `./deploy.sh`.
 | Frontend build killed / exit 137 | OOM. Bigger VM, or build the image on your machine and `docker save`/`docker load` it onto the VM. |
 | `backend` exits immediately, `KeyError: 'JWT_SECRET'` | `.env` missing or not readable by compose. It must sit next to `docker-compose.yml`. |
 | `502 Bad Gateway` from nginx | backend unhealthy or still starting: `docker compose logs backend`. |
-| `413 Request Entity Too Large` on logo upload | `client_max_body_size` in `frontend/nginx.conf` is 6m; raise it if you raise `MAX_LOGO_UPLOAD` in `server.py`. |
+| `413 Request Entity Too Large` on an upload | Attachments allow 25 MB. Both `frontend/nginx.conf` and the host reverse proxy need `client_max_body_size 26m;` (nginx defaults to 1m). |
 | Deep link (e.g. `/tasks`) 404s after redeploy | nginx SPA fallback missing — confirm `frontend/nginx.conf` was copied into the image. |
 | Emails not sent | Neither `SMTP_HOST` nor `EMERGENT_EMAIL_KEY` set; backend logs `No SMTP_HOST or EMERGENT_EMAIL_KEY configured; skipping email send`. Invite emails also need an `https://` `APP_BASE_URL`. |
 | `SMTP send failed: ... timed out` | Outbound SMTP port blocked (Linode does this by default). Set `SMTP_PORT=2525` and run `docker compose up -d backend`. |
 | `SMTP send failed: (535, ...)` | Wrong `SMTP_USER` / `SMTP_PASS`. Use the Brevo SMTP login and SMTP key, not the account email or API key. |
-| Reset everything | `docker compose down -v` deletes the Mongo volume. Irreversible. |
+| Reset everything | `docker compose down -v` deletes the Mongo and `uploads` volumes. Irreversible. |
 
 ## Notes on the backend image
 

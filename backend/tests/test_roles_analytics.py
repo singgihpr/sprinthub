@@ -199,6 +199,26 @@ def main():
         if x["project_id"] == pc:
             owner.delete(f"{BASE}/orgs/{oid}/tasks/{x['task_id']}")
 
+    # Attachments: upload, list, download, rights, and removal with the task.
+    att_task = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Files", "project_id": prj}).json()["task_id"]
+    abase = f"{BASE}/orgs/{oid}/tasks/{att_task}/attachments"
+    up = owner.post(abase, files={"file": ("../../etc/notes.txt", b"hello", "text/plain")}).json()
+    assert up["filename"] == "notes.txt" and up["size"] == 5, up
+    img = member.post(abase, files={"file": ("pic.png", b"\x89PNG fake", "image/png")}).json()
+    assert [a["attachment_id"] for a in guest.get(abase).json()] == [img["attachment_id"], up["attachment_id"]]
+    r = guest.get(f"{abase}/{up['attachment_id']}")
+    assert r.content == b"hello" and r.headers["content-disposition"].startswith("attachment"), r.headers
+    assert r.headers["content-type"] == "application/octet-stream" and r.headers["x-content-type-options"] == "nosniff"
+    assert guest.get(f"{abase}/{img['attachment_id']}").headers["content-disposition"].startswith("inline")
+    assert guest.post(abase, files={"file": ("g.txt", b"x", "text/plain")}).status_code == 403
+    assert member.delete(f"{abase}/{up['attachment_id']}").status_code == 403  # not the uploader
+    assert owner.post(abase, files={"file": ("empty.txt", b"", "text/plain")}).status_code == 400
+    big = owner.post(abase, files={"file": ("big.bin", b"0" * (25 * 1024 * 1024 + 1), "application/octet-stream")})
+    assert big.status_code == 413, big.status_code
+    assert member.delete(f"{abase}/{img['attachment_id']}").is_success
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{att_task}")
+    assert owner.get(f"{abase}/{up['attachment_id']}").status_code == 404
+
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()

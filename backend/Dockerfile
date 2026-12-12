@@ -26,7 +26,8 @@ RUN pip install --no-cache-dir \
 
 COPY server.py .
 
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data/uploads && chown appuser /data/uploads   # a new named volume copies this owner
 USER appuser
 
 EXPOSE 8000

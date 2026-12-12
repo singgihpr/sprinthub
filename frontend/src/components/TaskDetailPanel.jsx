@@ -17,6 +17,7 @@ import TaskComments from "@/components/TaskComments";
 import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
 import TagPicker from "@/components/TagPicker";
 import RichTextEditor from "@/components/RichTextEditor";
+import TaskAttachments from "@/components/TaskAttachments";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
@@ -377,6 +378,8 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
               placeholder={canEdit ? "Add a description…" : "No description"}
               onSave={(html) => save({ description: html })} />
           </section>
+
+          <TaskAttachments taskId={t.task_id} members={members} canEdit={canEdit} onChanged={loadActivity} />
 
           {/* Dependencies */}
           <section data-testid="detail-dependencies">

@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta, date
 import calendar as _calendar
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, BackgroundTasks
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
@@ -807,6 +807,7 @@ async def delete_project(org_id: str, project_id: str, user: dict = Depends(get_
         await db.time_entries.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
         await db.comments.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
         await db.active_timers.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
+        await delete_attachments(org_id, task_ids)
     await db.projects.delete_one({"project_id": project_id, "org_id": org_id})
     return {"ok": True, "deleted_tasks": len(task_ids)}
 
@@ -1234,6 +1235,97 @@ async def duplicate_task(org_id: str, task_id: str, user: dict = Depends(get_cur
     return doc
 
 # ----------------------
+# Attachments (files on the server's disk, metadata in Mongo)
+# ----------------------
+UPLOAD_DIR = Path(os.environ.get("UPLOAD_DIR", "/data/uploads"))
+MAX_ATTACHMENT = 25 * 1024 * 1024
+ORG_ATTACHMENT_QUOTA = int(os.environ.get("ATTACHMENT_QUOTA_MB", "2048")) * 1024 * 1024
+# Shown in the browser; everything else downloads. SVG and HTML never render inline.
+INLINE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}
+
+def _attachment_path(org_id: str, attachment_id: str) -> Path:
+    return UPLOAD_DIR / org_id / attachment_id  # ids only: no user text in the path
+
+def _clean_filename(name: str) -> str:
+    name = Path(name or "file").name
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in '"\\/')
+    return name.strip()[:200] or "file"
+
+async def delete_attachments(org_id: str, task_ids: list):
+    async for a in db.attachments.find({"org_id": org_id, "task_id": {"$in": task_ids}}, {"_id": 0}):
+        _attachment_path(org_id, a["attachment_id"]).unlink(missing_ok=True)
+    await db.attachments.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/attachments")
+async def list_attachments(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    return await db.attachments.find({"org_id": org_id, "task_id": task_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+@api.post("/orgs/{org_id}/tasks/{task_id}/attachments")
+async def upload_attachment(org_id: str, task_id: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    used = await db.attachments.aggregate([{"$match": {"org_id": org_id}}, {"$group": {"_id": None, "n": {"$sum": "$size"}}}]).to_list(1)
+    used = used[0]["n"] if used else 0
+    aid = new_id("att")
+    path = _attachment_path(org_id, aid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        # Stream to disk and stop as soon as a limit is passed.
+        with open(path, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_ATTACHMENT:
+                    raise HTTPException(status_code=413, detail="File too large (max 25 MB)")
+                if used + size > ORG_ATTACHMENT_QUOTA:
+                    raise HTTPException(status_code=413, detail="This workspace has used its file storage")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="Empty file")
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    doc = {
+        "attachment_id": aid, "org_id": org_id, "task_id": task_id,
+        "filename": _clean_filename(file.filename), "size": size,
+        "content_type": (file.content_type or "application/octet-stream")[:100],
+        "uploaded_by": user["user_id"], "created_at": now_utc().isoformat(),
+    }
+    await db.attachments.insert_one(dict(doc))
+    await log_activity(org_id, task, user["user_id"], "attachment_added", text=doc["filename"])
+    return doc
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/attachments/{attachment_id}")
+async def download_attachment(org_id: str, task_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    a = await db.attachments.find_one({"attachment_id": attachment_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
+    path = _attachment_path(org_id, attachment_id)
+    if not a or not path.exists():
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    inline = a["content_type"] in INLINE_TYPES
+    return FileResponse(
+        path, filename=a["filename"],
+        media_type=a["content_type"] if inline else "application/octet-stream",
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, max-age=3600"},
+    )
+
+@api.delete("/orgs/{org_id}/tasks/{task_id}/attachments/{attachment_id}")
+async def delete_attachment(org_id: str, task_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    m = await require_not_guest(org_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    a = await db.attachments.find_one({"attachment_id": attachment_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    if a["uploaded_by"] != user["user_id"] and m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only the uploader or an admin can delete this file")
+    _attachment_path(org_id, attachment_id).unlink(missing_ok=True)
+    await db.attachments.delete_one({"attachment_id": attachment_id})
+    await log_activity(org_id, task, user["user_id"], "attachment_removed", text=a["filename"])
+    return {"ok": True}
+
+# ----------------------
 # Task templates
 # ----------------------
 @api.get("/orgs/{org_id}/task-templates")
@@ -1302,6 +1394,7 @@ async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_curren
     await db.task_activity.delete_many({"task_id": {"$in": ids}})
     await db.notifications.delete_many({"task_id": {"$in": ids}})
     await db.tasks.update_many({"org_id": org_id, "blocked_by": {"$in": ids}}, {"$pull": {"blocked_by": {"$in": ids}}})
+    await delete_attachments(org_id, ids)
     return {"ok": True}
 
 # ----------------------
