@@ -2,14 +2,10 @@ import React, { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 
-const STATUS_COLOR = {
-  todo: "bg-slate-200 text-slate-700 border-slate-300",
-  in_progress: "bg-blue-100 text-blue-700 border-blue-200",
-  review: "bg-amber-100 text-amber-700 border-amber-200",
-  done: "bg-emerald-100 text-emerald-700 border-emerald-200",
-};
+import { statusMeta } from "@/lib/tasks";
 
-export default function CalendarView({ tasks, onEdit }) {
+export default function CalendarView({ tasks, projects = [], onEdit }) {
+  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const [cursor, setCursor] = useState(new Date());
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -69,7 +65,8 @@ export default function CalendarView({ tasks, onEdit }) {
                   <div
                     key={t.task_id}
                     onClick={() => onEdit(t)}
-                    className={`text-[11px] px-1.5 py-0.5 rounded border cursor-pointer truncate ${STATUS_COLOR[t.status]}`}
+                    className="text-[11px] px-1.5 py-0.5 rounded border border-slate-200 border-l-4 bg-white text-slate-700 cursor-pointer truncate"
+                    style={{ borderLeftColor: statusMeta(t, projectMap).color }}
                     data-testid={`cal-event-${t.task_id}`}
                   >
                     {t.title}

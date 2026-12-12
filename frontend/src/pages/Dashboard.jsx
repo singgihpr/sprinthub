@@ -10,8 +10,6 @@ import { CheckCircle, Clock, ListChecks, TrendUp, CalendarBlank, FileCsv, FilePd
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell } from "recharts";
 import { exportCSV, exportPDF } from "@/lib/analyticsExport";
 
-const STATUS_COLORS = { todo: "#94A3B8", in_progress: "#3B82F6", review: "#F59E0B", done: "#10B981" };
-const STATUS_LABELS = { todo: "To Do", in_progress: "In Progress", review: "Review", done: "Done" };
 
 const PERIODS = [
   { v: "7d", l: "Last 7 days" },
@@ -124,7 +122,8 @@ export default function Dashboard({ withPeriodFilter = false }) {
 }
 
 function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
-  const pie = Object.entries(data.by_status).map(([k, v]) => ({ name: STATUS_LABELS[k], value: v, key: k }));
+  // Status labels and colors come with the data (projects can define their own statuses).
+  const pie = Object.entries(data.by_status).map(([k, v]) => ({ name: data.statuses?.[k]?.label || k, value: v, key: k, color: data.statuses?.[k]?.color || "#94A3B8" }));
   const totalHours = (data.total_logged_minutes / 60).toFixed(1);
 
   const stats = [
@@ -182,7 +181,7 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
               <Pie data={pie} dataKey="value" nameKey="name" innerRadius={45} outerRadius={80} paddingAngle={2}>
-                {pie.map((p) => <Cell key={p.key} fill={STATUS_COLORS[p.key]} />)}
+                {pie.map((p) => <Cell key={p.key} fill={p.color} />)}
               </Pie>
               <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
             </PieChart>
@@ -191,7 +190,7 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
             {pie.map((p) => (
               <div key={p.key} className="flex items-center justify-between text-sm">
                 <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: STATUS_COLORS[p.key] }} />
+                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: p.color }} />
                   <span className="text-slate-600">{p.name}</span>
                 </div>
                 <span className="font-medium text-slate-900">{p.value}</span>

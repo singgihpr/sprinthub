@@ -7,17 +7,8 @@ import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye, Lock } from "@ph
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
-import { assigneesOf, blockersOf } from "@/lib/tasks";
+import { assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
 
-const STATUS_STYLES = {
-  todo: "bg-slate-100 text-slate-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  review: "bg-amber-100 text-amber-700",
-  done: "bg-emerald-100 text-emerald-700",
-};
-const STATUS_LABELS = { todo: "To Do", in_progress: "In Progress", review: "Review", done: "Done" };
-const STATUS_ORDER = ["todo", "in_progress", "review", "done"];
-const STATUS_TEXT = { todo: "text-slate-600", in_progress: "text-blue-700", review: "text-amber-700", done: "text-emerald-700" };
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
   high: "bg-orange-100 text-orange-700",
@@ -33,6 +24,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
   const [collapsed, setCollapsed] = useState({});
   const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
   const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
+  const statuses = unionStatuses(projects);
+  const statusByKey = Object.fromEntries(statuses.map((x) => [x.key, x]));
 
   const startTimer = async (task) => {
     await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
@@ -56,13 +49,13 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           </button>
           {subtasksOf(t.task_id).length > 0 && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" title="Subtasks done">
-              {subtasksOf(t.task_id).filter((x) => x.status === "done").length}/{subtasksOf(t.task_id).length} subtasks
+              {subtasksOf(t.task_id).filter(isDone).length}/{subtasksOf(t.task_id).length} subtasks
             </Badge>
           )}
           {t.parent_id && taskMap[t.parent_id] && (
             <div className="text-xs font-normal text-slate-500 mt-0.5 truncate">↳ {taskMap[t.parent_id].title}</div>
           )}
-          {t.status !== "done" && blockersOf(t, taskMap).length > 0 && (
+          {!isDone(t) && blockersOf(t, taskMap).length > 0 && (
             <span className="inline-flex align-middle ml-1.5 text-amber-600" title={`Waiting on ${blockersOf(t, taskMap).map((b) => b.title).join(", ")}`}>
               <Lock size={13} weight="fill" aria-label="Blocked" />
             </span>
@@ -80,7 +73,10 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           </td>
         )}
         <td className="px-4 py-3">
-          <Badge className={`${STATUS_STYLES[t.status]} border-0 font-normal`}>{STATUS_LABELS[t.status]}</Badge>
+          <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-white">
+            <span className="h-2 w-2 rounded-full" style={{ background: statusMeta(t, projectMap).color }} />
+            {statusMeta(t, projectMap).label}
+          </Badge>
         </td>
         <td className="px-4 py-3 hidden md:table-cell">
           <Badge className={`${PRIO[t.priority]} border-0 font-normal capitalize`}>{t.priority}</Badge>
@@ -111,7 +107,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
   const TaskTable = ({ rows, showProjectCol = true }) => {
     const colCount = showProjectCol ? 8 : 7;
     const sections = statusFilter === "all"
-      ? STATUS_ORDER.filter((st) => rows.some((t) => t.status === st))
+      ? [...new Set([...statuses.map((x) => x.key), ...rows.map((t) => t.status)])].filter((st) => rows.some((t) => t.status === st))
       : [null];
     return (
       <table className="w-full text-sm">
@@ -133,7 +129,10 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
               {st && (
                 <tr className="border-t border-slate-200 bg-slate-50/80" data-testid={`status-section-${st}`}>
                   <td colSpan={colCount} className="px-4 py-2">
-                    <span className={`text-xs font-semibold uppercase tracking-wider ${STATUS_TEXT[st]}`}>{STATUS_LABELS[st]}</span>
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-700">
+                      <span className="h-2 w-2 rounded-full" style={{ background: statusByKey[st]?.color || "#94A3B8" }} />
+                      {statusByKey[st]?.label || st}
+                    </span>
                     <span className="ml-2 text-xs text-slate-400">{rows.filter((t) => t.status === st).length}</span>
                   </td>
                 </tr>

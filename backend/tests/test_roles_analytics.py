@@ -158,6 +158,47 @@ def main():
     left = [c["comment_id"] for c in owner.get(cbase).json()]
     assert top["comment_id"] not in left and rep["comment_id"] not in left  # replies go too
 
+    # Custom statuses per project, custom fields and sprint points (own project, so other checks are untouched).
+    pc = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Custom", "key": "CU"}).json()["project_id"]
+    pbase = f"{BASE}/orgs/{oid}/projects/{pc}"
+    old = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Old", "project_id": pc}).json()
+    assert old["status"] == "todo" and old["status_category"] == "todo"
+    flow = [{"key": "backlog", "label": "Backlog", "color": "#94A3B8", "category": "todo"},
+            {"key": "doing", "label": "Doing", "color": "#3B82F6", "category": "active"},
+            {"key": "shipped", "label": "Shipped", "color": "#10B981", "category": "done"}]
+    assert owner.patch(pbase, json={"statuses": flow[:2]}).status_code == 400  # needs a done status
+    assert owner.patch(pbase, json={"statuses": flow}).is_success
+    tasks_now = {x["task_id"]: x for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json()}
+    assert tasks_now[old["task_id"]]["status"] == "backlog"  # removed status moved within its category
+    assert owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "N", "project_id": pc}).json()["status"] == "backlog"
+    assert owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "X", "project_id": pc, "status": "todo"}).status_code == 400
+    before = owner.get(f"{BASE}/orgs/{oid}/analytics").json()["completed_tasks"]
+    done = owner.patch(f"{BASE}/orgs/{oid}/tasks/{old['task_id']}", json={"status": "shipped"}).json()
+    assert done["status_category"] == "done" and done["completed_at"], done
+    a2 = owner.get(f"{BASE}/orgs/{oid}/analytics").json()
+    assert a2["completed_tasks"] == before + 1 and a2["statuses"]["shipped"]["label"] == "Shipped", a2["statuses"]
+    reopened = owner.patch(f"{BASE}/orgs/{oid}/tasks/{old['task_id']}", json={"status": "doing"}).json()
+    assert reopened["completed_at"] is None
+    fields = [{"id": "budget", "name": "Budget", "type": "number"},
+              {"id": "env", "name": "Env", "type": "select", "options": ["staging", "prod"]}]
+    assert owner.patch(pbase, json={"custom_fields": fields}).is_success
+    tb = f"{BASE}/orgs/{oid}/tasks/{old['task_id']}"
+    t = owner.patch(tb, json={"custom_values": {"budget": "12.5", "env": "prod"}, "points": 5}).json()
+    assert t["custom_values"] == {"budget": 12.5, "env": "prod"} and t["points"] == 5, t
+    assert owner.patch(tb, json={"custom_values": {"env": "dev"}}).status_code == 400
+    assert owner.patch(tb, json={"custom_values": {"nope": 1}}).status_code == 400
+    t = owner.patch(tb, json={"custom_values": {"budget": None}, "points": None}).json()
+    assert t["custom_values"] == {"budget": None, "env": "prod"} and t["points"] is None, t
+    owner.patch(pbase, json={"custom_fields": fields[:1]})
+    t = [x for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if x["task_id"] == old["task_id"]][0]
+    assert "env" not in t["custom_values"], t  # removed field's values are dropped
+    moved = owner.patch(tb, json={"project_id": prj}).json()
+    assert moved["status"] == "in_progress" and moved["custom_values"] == {}, moved  # "doing" -> first active status
+    owner.delete(tb)
+    for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json():
+        if x["project_id"] == pc:
+            owner.delete(f"{BASE}/orgs/{oid}/tasks/{x['task_id']}")
+
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()

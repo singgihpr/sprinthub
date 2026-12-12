@@ -20,7 +20,7 @@ import RichTextEditor from "@/components/RichTextEditor";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { STATUS, STATUS_LABEL, cap, assigneesOf, initials, describeActivity, blockersOf } from "@/lib/tasks";
+import { cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
   CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock,
@@ -37,6 +37,21 @@ function Field({ label, children }) {
     <div className="grid grid-cols-[110px_1fr] items-center gap-3 min-h-9">
       <span className="text-sm text-slate-500">{label}</span>
       <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+// Text, number, date or URL custom field: saved when it loses focus.
+function CustomInput({ field, value, onSave }) {
+  const [v, setV] = useState(value ?? "");
+  useEffect(() => { setV(value ?? ""); }, [value]);
+  const type = { number: "number", date: "date", url: "url" }[field.type] || "text";
+  return (
+    <div className="flex items-center gap-2">
+      <Input type={type} value={v} onChange={(e) => setV(e.target.value)} className="h-9" aria-label={field.name}
+        onBlur={() => String(v) !== String(value ?? "") && onSave(v)} data-testid={`detail-cf-${field.id}`}
+        placeholder={field.type === "url" ? "https://…" : ""} />
+      {field.type === "url" && value && <a href={value} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 hover:underline shrink-0">Open</a>}
     </div>
   );
 }
@@ -84,6 +99,11 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   const creator = memberMap[t.created_by];
   const sprintMap = Object.fromEntries(sprints.map((s) => [s.sprint_id, s]));
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const statusMap = Object.fromEntries(unionStatuses(projects).map((x) => [x.key, x]));
+  const customFields = project?.custom_fields || [];
+  const customValues = t.custom_values || {};
+  // Send all values so the optimistic copy keeps the other fields.
+  const setCustom = (id, v) => save({ custom_values: { ...customValues, [id]: v === "" ? null : v } });
   const allTags = [...new Set(allTasks.flatMap((x) => x.tags || []))];
   const taskMap = Object.fromEntries(allTasks.map((x) => [x.task_id, x]));
   const waitingOn = (t.blocked_by || []).map((id) => taskMap[id]).filter(Boolean);
@@ -202,7 +222,8 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   };
 
   const toggleSubtask = async (st) => {
-    await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: st.status === "done" ? "todo" : "done" });
+    const to = firstStatus(project, isDone(st) ? "todo" : "done");
+    await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: to.key });
     onChanged?.();
   };
 
@@ -275,7 +296,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
             />
           </div>
 
-          {blockers.length > 0 && t.status !== "done" && (
+          {blockers.length > 0 && !isDone(t) && (
             <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" data-testid="detail-blocked">
               <Lock size={16} className="mt-0.5 shrink-0" />
               <span>Blocked: waiting on {blockers.map((b) => `“${b.title}”`).join(", ")}.</span>
@@ -285,7 +306,9 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
           <div className="space-y-1">
             <fieldset disabled={!canEdit} className="space-y-1 min-w-0">
               <Field label="Status">
-                <Combobox value={t.status} onValueChange={(v) => save({ status: v })} options={STATUS} className="h-9" data-testid="detail-status" />
+                <Combobox value={t.status} onValueChange={(v) => save({ status: v })} className="h-9" data-testid="detail-status"
+                  options={statusesOf(project).map((x) => ({ value: x.key, label: x.label,
+                    render: <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: x.color }} />{x.label}</span> }))} />
               </Field>
               <Field label="Assignees">
                 <PeoplePicker value={assigneesOf(t)} onChange={(ids) => save({ assignee_ids: ids })} members={members} placeholder="Unassigned" data-testid="detail-assignees" />
@@ -319,6 +342,23 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                   onBlur={(e) => { const v = parseFloat(e.target.value) || 0; if (v !== task.estimate_hours) save({ estimate_hours: v }); }}
                   aria-label="Estimate in hours" />
               </Field>
+              <Field label="Sprint points">
+                <Combobox value={t.points == null ? "" : String(t.points)} onValueChange={(v) => save({ points: v === "" ? null : Number(v) })}
+                  options={[{ value: "", label: "None" }, ...[0, 1, 2, 3, 5, 8, 13, 21].map((n) => ({ value: String(n), label: `${n} pts` }))]}
+                  className="h-9 w-28" data-testid="detail-points" />
+              </Field>
+              {customFields.map((f) => (
+                <Field key={f.id} label={f.name}>
+                  {f.type === "select" ? (
+                    <Combobox value={customValues[f.id] ?? ""} onValueChange={(v) => setCustom(f.id, v)} className="h-9"
+                      options={[{ value: "", label: "—" }, ...f.options.map((o) => ({ value: o, label: o }))]} data-testid={`detail-cf-${f.id}`} />
+                  ) : f.type === "checkbox" ? (
+                    <Checkbox checked={Boolean(customValues[f.id])} onCheckedChange={(v) => setCustom(f.id, Boolean(v))} aria-label={f.name} data-testid={`detail-cf-${f.id}`} />
+                  ) : (
+                    <CustomInput field={f} value={customValues[f.id]} onSave={(v) => setCustom(f.id, v)} />
+                  )}
+                </Field>
+              ))}
               <Field label="Watchers">
                 <PeoplePicker value={t.watcher_ids || []} onChange={(ids) => save({ watcher_ids: ids })} members={members} placeholder="No watchers" data-testid="detail-watchers" />
               </Field>
@@ -350,8 +390,8 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                 <div className="space-y-1 min-w-0">
                   {g.list.map((x) => (
                     <div key={x.task_id} className="group flex items-center gap-2 text-sm">
-                      <span className={`h-2 w-2 rounded-full shrink-0 ${x.status === "done" ? "bg-emerald-500" : "bg-amber-500"}`} title={STATUS_LABEL[x.status]} />
-                      <button type="button" onClick={() => onOpenTask?.(x)} className={`truncate text-left hover:text-indigo-600 hover:underline ${x.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}>{x.title}</button>
+                      <span className={`h-2 w-2 rounded-full shrink-0 ${isDone(x) ? "bg-emerald-500" : "bg-amber-500"}`} title={statusMeta(x, projectMap).label} />
+                      <button type="button" onClick={() => onOpenTask?.(x)} className={`truncate text-left hover:text-indigo-600 hover:underline ${isDone(x) ? "text-slate-400 line-through" : "text-slate-800"}`}>{x.title}</button>
                       {canEdit && (
                         <button type="button" onClick={() => g.remove(x)} className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-400 hover:text-red-600" aria-label={`Remove ${x.title}`}><X size={14} /></button>
                       )}
@@ -372,7 +412,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
             <section data-testid="detail-subtasks">
               <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5">
                 <TreeStructure size={16} /> Subtasks
-                {subtasks.length > 0 && <span className="font-normal text-slate-500">{subtasks.filter((x) => x.status === "done").length}/{subtasks.length}</span>}
+                {subtasks.length > 0 && <span className="font-normal text-slate-500">{subtasks.filter(isDone).length}/{subtasks.length}</span>}
               </h3>
               {subtasks.length > 0 && (
                 <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md mb-2">
@@ -380,9 +420,9 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                     const a = memberMap[assigneesOf(st)[0]];
                     return (
                       <li key={st.task_id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                        <Checkbox checked={st.status === "done"} disabled={!canEdit} onCheckedChange={() => toggleSubtask(st)} aria-label={`Mark ${st.title} done`} />
-                        <button type="button" onClick={() => onOpenTask?.(st)} className={`flex-1 text-left truncate hover:text-indigo-600 hover:underline ${st.status === "done" ? "line-through text-slate-400" : "text-slate-800"}`}>{st.title}</button>
-                        <span className="text-xs text-slate-500 shrink-0">{STATUS_LABEL[st.status] || st.status}</span>
+                        <Checkbox checked={isDone(st)} disabled={!canEdit} onCheckedChange={() => toggleSubtask(st)} aria-label={`Mark ${st.title} done`} />
+                        <button type="button" onClick={() => onOpenTask?.(st)} className={`flex-1 text-left truncate hover:text-indigo-600 hover:underline ${isDone(st) ? "line-through text-slate-400" : "text-slate-800"}`}>{st.title}</button>
+                        <span className="text-xs text-slate-500 shrink-0">{statusMeta(st, projectMap).label}</span>
                         {a && <Avatar className="h-6 w-6"><AvatarImage src={a.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{initials(a)}</AvatarFallback></Avatar>}
                       </li>
                     );
@@ -468,7 +508,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
           <section className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-4">
             <p>Created {fmtDate(t.created_at)}{creator ? ` by ${creator.name || creator.email}` : ""}</p>
             <p>Updated {fmtDate(t.updated_at)}</p>
-            {t.status === "done" && t.completed_at && <p>Completed {fmtDate(t.completed_at)}</p>}
+            {isDone(t) && t.completed_at && <p>Completed {fmtDate(t.completed_at)}</p>}
           </section>
 
           {/* Activity */}
@@ -485,7 +525,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                   const m = memberMap[a.user_id];
                   return (
                     <li key={a.activity_id} className="text-xs text-slate-600 flex gap-2">
-                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, { memberMap, sprintMap, projectMap })}</span>
+                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, { memberMap, sprintMap, projectMap, statusMap })}</span>
                       <span className="text-slate-400 shrink-0">{fmtDate(a.created_at)}</span>
                     </li>
                   );

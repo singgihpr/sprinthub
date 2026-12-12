@@ -1,12 +1,31 @@
 // Shared task helpers for the views, the detail panel and notifications.
 
-export const STATUS = [
-  { value: "todo", label: "To Do" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "review", label: "In Review" },
-  { value: "done", label: "Done" },
+// Statuses a project has until it defines its own (same as the backend).
+export const DEFAULT_STATUSES = [
+  { key: "todo", label: "To Do", color: "#94A3B8", category: "todo" },
+  { key: "in_progress", label: "In Progress", color: "#3B82F6", category: "active" },
+  { key: "review", label: "In Review", color: "#F59E0B", category: "active" },
+  { key: "done", label: "Done", color: "#10B981", category: "done" },
 ];
-export const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.value, s.label]));
+export const CATEGORY_ORDER = ["todo", "active", "done"];
+export const CATEGORY_LABEL = { todo: "Not started", active: "Active", done: "Done" };
+const BUILTIN = Object.fromEntries(DEFAULT_STATUSES.map((s) => [s.key, s]));
+
+export const statusesOf = (project) => (project?.statuses?.length ? project.statuses : DEFAULT_STATUSES);
+export const categoryOf = (t) => t.status_category || BUILTIN[t.status]?.category || "todo";
+export const isDone = (t) => categoryOf(t) === "done";
+
+// All statuses used by these projects, ordered Not started → Active → Done, one entry per key.
+export function unionStatuses(projects) {
+  const seen = new Map();
+  for (const p of projects.length ? projects : [null]) for (const s of statusesOf(p)) if (!seen.has(s.key)) seen.set(s.key, s);
+  return [...seen.values()].sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+}
+// Label and color of a task's status, from its project.
+export const statusMeta = (t, projectMap = {}) =>
+  statusesOf(projectMap[t.project_id]).find((s) => s.key === t.status) || BUILTIN[t.status] || { key: t.status, label: t.status, color: "#94A3B8", category: categoryOf(t) };
+// First status of a category in a project (used to tick a subtask done, or reopen it).
+export const firstStatus = (project, category) => statusesOf(project).find((s) => s.category === category) || statusesOf(project)[0];
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // Tasks made before multi-assignee only have assignee_id.
@@ -28,18 +47,19 @@ export const tagColor = (tag) => {
 };
 
 const FIELD_LABEL = {
-  status: "status", priority: "priority", type: "type", sprint_id: "sprint", project_id: "project",
+  status: "status", points: "sprint points", priority: "priority", type: "type", sprint_id: "sprint", project_id: "project",
   start_date: "start date", due_date: "due date", estimate_hours: "estimate",
 };
 
 // One readable phrase per activity entry: "changed status from To Do to Done".
 // maps = { memberMap, sprintMap, projectMap }, all optional.
 export function describeActivity(a, maps = {}) {
-  const { memberMap = {}, sprintMap = {}, projectMap = {} } = maps;
+  const { memberMap = {}, sprintMap = {}, projectMap = {}, statusMap = {} } = maps;
   const q = (x) => `“${x}”`;
   const val = (f, v) => {
     if (v === null || v === undefined || v === "") return { sprint_id: "Backlog" }[f] || "none";
-    if (f === "status") return STATUS_LABEL[v] || v;
+    if (f === "status") return statusMap[v]?.label || BUILTIN[v]?.label || v;
+    if (f === "points") return `${v} pts`;
     if (f === "priority" || f === "type") return cap(String(v));
     if (f === "sprint_id") return sprintMap[v]?.name || "another sprint";
     if (f === "project_id") return projectMap[v]?.name || "another project";
@@ -62,6 +82,7 @@ export function describeActivity(a, maps = {}) {
     case "waiting_on_removed": return `removed the wait on ${q(a.text)}`;
     case "blocking_added": return `marked this task as blocking ${q(a.text)}`;
     case "subtask_added": return `added subtask ${q(a.text)}`;
+    case "custom_field_updated": return a.new === null || a.new === undefined ? `cleared ${a.text}` : `set ${a.text} to ${q(a.new === true ? "yes" : a.new === false ? "no" : a.new)}`;
     case "checklist_added": return `added checklist item ${q(a.text)}`;
     case "checklist_removed": return `removed checklist item ${q(a.text)}`;
     case "checklist_checked": return `completed ${q(a.text)}`;
@@ -77,7 +98,7 @@ export function describeActivity(a, maps = {}) {
 }
 
 // A task is blocked while any task it waits on is not done.
-export const blockersOf = (t, taskMap) => (t.blocked_by || []).map((id) => taskMap[id]).filter((x) => x && x.status !== "done");
+export const blockersOf = (t, taskMap) => (t.blocked_by || []).map((id) => taskMap[id]).filter((x) => x && !isDone(x));
 
 // Descriptions written before rich text are plain text: show them as paragraphs.
 export function toHtml(text) {

@@ -1,12 +1,12 @@
 import React, { useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { assigneesOf } from "@/lib/tasks";
+import { assigneesOf, categoryOf, isDone } from "@/lib/tasks";
 
 export default function WorkloadView({ tasks, members }) {
   const workload = useMemo(() => {
     const rows = members.map((m) => {
-      const mine = tasks.filter((t) => assigneesOf(t).includes(m.user_id) && t.status !== "done");
+      const mine = tasks.filter((t) => assigneesOf(t).includes(m.user_id) && !isDone(t));
       const hours = mine.reduce((s, t) => s + (t.estimate_hours || 0), 0);
       const logged = mine.reduce((s, t) => s + (t.logged_minutes || 0), 0) / 60;
       return {
@@ -15,13 +15,13 @@ export default function WorkloadView({ tasks, members }) {
         hours,
         logged,
         byStatus: {
-          todo: mine.filter((t) => t.status === "todo").length,
-          in_progress: mine.filter((t) => t.status === "in_progress").length,
-          review: mine.filter((t) => t.status === "review").length,
+          todo: mine.filter((t) => categoryOf(t) === "todo").length,
+          active: mine.filter((t) => categoryOf(t) === "active").length,
         },
+        points: mine.reduce((s, t) => s + (t.points || 0), 0),
       };
     });
-    const unassigned = tasks.filter((t) => assigneesOf(t).length === 0 && t.status !== "done");
+    const unassigned = tasks.filter((t) => assigneesOf(t).length === 0 && !isDone(t));
     if (unassigned.length) {
       rows.push({
         user: { user_id: "unassigned", name: "Unassigned", email: "" },
@@ -29,10 +29,10 @@ export default function WorkloadView({ tasks, members }) {
         hours: unassigned.reduce((s, t) => s + (t.estimate_hours || 0), 0),
         logged: 0,
         byStatus: {
-          todo: unassigned.filter((t) => t.status === "todo").length,
-          in_progress: unassigned.filter((t) => t.status === "in_progress").length,
-          review: unassigned.filter((t) => t.status === "review").length,
+          todo: unassigned.filter((t) => categoryOf(t) === "todo").length,
+          active: unassigned.filter((t) => categoryOf(t) === "active").length,
         },
+        points: unassigned.reduce((s, t) => s + (t.points || 0), 0),
       });
     }
     return rows;
@@ -66,9 +66,9 @@ export default function WorkloadView({ tasks, members }) {
                   <div className={`h-full ${overloaded ? "bg-orange-500" : "bg-indigo-600"} transition-all`} style={{ width: `${pct}%` }} />
                 </div>
                 <div className="flex gap-4 mt-3 text-xs text-slate-600">
-                  <span><span className="inline-block w-2 h-2 rounded-full bg-slate-400 mr-1.5" />Todo: {w.byStatus.todo}</span>
-                  <span><span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />In Progress: {w.byStatus.in_progress}</span>
-                  <span><span className="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1.5" />Review: {w.byStatus.review}</span>
+                  <span><span className="inline-block w-2 h-2 rounded-full bg-slate-400 mr-1.5" />Not started: {w.byStatus.todo}</span>
+                  <span><span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />Active: {w.byStatus.active}</span>
+                  {w.points > 0 && <span>Sprint points: {w.points}</span>}
                 </div>
               </div>
             </div>

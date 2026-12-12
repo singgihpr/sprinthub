@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 
-const STATUS_COLOR = { todo: "#94A3B8", in_progress: "#3B82F6", review: "#F59E0B", done: "#10B981" };
+import { statusMeta } from "@/lib/tasks";
 
 function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000);
@@ -10,7 +10,8 @@ const ROW = 40;   // row height in px
 const DAY = 40;   // day width in px
 const LABEL = 240; // task-name column width in px
 
-export default function GanttView({ tasks, onEdit }) {
+export default function GanttView({ tasks, projects = [], onEdit }) {
+  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const withDates = tasks.filter((t) => t.start_date && t.due_date);
   const rowOf = Object.fromEntries(withDates.map((t, i) => [t.task_id, i]));
 
@@ -95,7 +96,7 @@ export default function GanttView({ tasks, onEdit }) {
                   <div
                     onClick={() => onEdit(t)}
                     className="absolute top-2 h-6 rounded-md cursor-pointer shadow-sm transition-transform hover:-translate-y-0.5 flex items-center px-2 text-[11px] font-medium text-white overflow-hidden"
-                    style={{ left: offset * 40 + 4, width: len * 40 - 8, background: STATUS_COLOR[t.status] }}
+                    style={{ left: offset * 40 + 4, width: len * 40 - 8, background: statusMeta(t, projectMap).color }}
                     data-testid={`gantt-bar-${t.task_id}`}
                   >
                     {t.title}

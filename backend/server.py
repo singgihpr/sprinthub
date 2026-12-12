@@ -175,11 +175,25 @@ class ProjectCreate(BaseModel):
     color: Optional[str] = "#4F46E5"
     status: Optional[Literal["planning", "active", "on_hold", "archived"]] = "active"
 
+class StatusDef(BaseModel):
+    key: str = Field(..., pattern=r"^[a-z0-9_]{1,40}$")
+    label: str = Field(..., min_length=1, max_length=40)
+    color: str = Field("#94A3B8", pattern=r"^#[0-9A-Fa-f]{6}$")
+    category: Literal["todo", "active", "done"]
+
+class CustomFieldDef(BaseModel):
+    id: str = Field(..., pattern=r"^[a-z0-9_]{1,40}$")
+    name: str = Field(..., min_length=1, max_length=60)
+    type: Literal["text", "number", "date", "select", "checkbox", "url"]
+    options: List[str] = Field(default_factory=list, max_length=30)
+
 class ProjectUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     color: Optional[str] = None
     status: Optional[Literal["planning", "active", "on_hold", "archived"]] = None
+    statuses: Optional[List[StatusDef]] = Field(None, min_length=2, max_length=20)
+    custom_fields: Optional[List[CustomFieldDef]] = Field(None, max_length=30)
 
 class ProjectMemberAdd(BaseModel):
     user_id: str
@@ -203,7 +217,7 @@ class TaskCreate(BaseModel):
     project_id: str
     title: str
     description: Optional[str] = ""
-    status: str = "todo"  # todo/in_progress/review/done
+    status: Optional[str] = None  # a key of the project's statuses; default: its first status
     priority: str = "medium"  # low/medium/high/urgent
     type: str = "task"  # task/routine/bug/story
     assignee_id: Optional[str] = None
@@ -214,6 +228,8 @@ class TaskCreate(BaseModel):
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = 0
     repeat: Optional[Literal["none", "daily", "weekly", "monthly"]] = "none"
+    points: Optional[float] = Field(None, ge=0, le=1000)
+    custom_values: Optional[dict] = None
     parent_id: Optional[str] = None  # set to create a subtask
     template_id: Optional[str] = None  # copy checklist, tags and subtasks from a template
 
@@ -238,6 +254,8 @@ class TaskUpdate(BaseModel):
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = None
     checklist: Optional[List[ChecklistItem]] = Field(None, max_length=200)
+    points: Optional[float] = Field(None, ge=0, le=1000)
+    custom_values: Optional[dict] = None  # merged into the task's values, field by field
 
 class TemplateCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -248,7 +266,65 @@ class NotificationsRead(BaseModel):
     ids: Optional[List[str]] = None  # none = mark all as read
 
 # Fields a client may clear by sending null.
-TASK_NULLABLE = {"assignee_id", "sprint_id", "start_date", "due_date"}
+TASK_NULLABLE = {"assignee_id", "sprint_id", "start_date", "due_date", "points"}
+
+# Statuses a project gets until it defines its own.
+DEFAULT_STATUSES = [
+    {"key": "todo", "label": "To Do", "color": "#94A3B8", "category": "todo"},
+    {"key": "in_progress", "label": "In Progress", "color": "#3B82F6", "category": "active"},
+    {"key": "review", "label": "In Review", "color": "#F59E0B", "category": "active"},
+    {"key": "done", "label": "Done", "color": "#10B981", "category": "done"},
+]
+_BUILTIN_CATEGORY = {s["key"]: s["category"] for s in DEFAULT_STATUSES}
+
+def project_statuses(project: Optional[dict]) -> list:
+    return (project or {}).get("statuses") or DEFAULT_STATUSES
+
+def status_category(t: dict) -> str:
+    """todo / active / done. Tasks saved before custom statuses carry no category."""
+    return t.get("status_category") or _BUILTIN_CATEGORY.get(t.get("status"), "todo")
+
+def is_done(t: dict) -> bool:
+    return status_category(t) == "done"
+
+def pick_status(project: Optional[dict], wanted: Optional[str] = None, category: Optional[str] = None) -> dict:
+    """The project's status `wanted`; else its first status in `category`; else its first status."""
+    sts = project_statuses(project)
+    by_key = {x["key"]: x for x in sts}
+    if wanted in by_key:
+        return by_key[wanted]
+    return next((x for x in sts if x["category"] == category), sts[0])
+
+def clean_custom_values(project: dict, values: dict) -> dict:
+    """Check values against the project's custom fields; None clears a value."""
+    fields = {f["id"]: f for f in (project or {}).get("custom_fields") or []}
+    out = {}
+    for fid, v in (values or {}).items():
+        f = fields.get(fid)
+        if not f:
+            raise HTTPException(status_code=400, detail=f"Unknown custom field: {fid}")
+        if v is None or v == "":
+            out[fid] = None
+            continue
+        kind = f["type"]
+        try:
+            if kind == "number":
+                v = float(v)
+            elif kind == "checkbox":
+                v = bool(v)
+            elif kind == "date":
+                v = date.fromisoformat(str(v)).isoformat()
+            elif kind == "select":
+                if v not in f.get("options", []):
+                    raise ValueError
+            else:  # text / url
+                v = str(v)[:2000]
+                if kind == "url" and not v.startswith(("http://", "https://")):
+                    raise ValueError
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail=f"Invalid value for {f['name']}")
+        out[fid] = v
+    return out
 
 class TimeEntryCreate(BaseModel):
     task_id: str
@@ -682,9 +758,36 @@ async def update_project(org_id: str, project_id: str, body: ProjectUpdate, user
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
-    result = await db.projects.update_one({"project_id": project_id, "org_id": org_id}, {"$set": updates})
-    if result.matched_count == 0:
+    project = await db.projects.find_one({"project_id": project_id, "org_id": org_id}, {"_id": 0})
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if "statuses" in updates:
+        new = updates["statuses"]
+        if len({x["key"] for x in new}) != len(new):
+            raise HTTPException(status_code=400, detail="Each status needs its own key")
+        cats = {x["category"] for x in new}
+        if "done" not in cats or cats == {"done"}:
+            raise HTTPException(status_code=400, detail="Keep at least one Done status and one that is not Done")
+    if "custom_fields" in updates and len({f["id"] for f in updates["custom_fields"]}) != len(updates["custom_fields"]):
+        raise HTTPException(status_code=400, detail="Each custom field needs its own id")
+    await db.projects.update_one({"project_id": project_id, "org_id": org_id}, {"$set": updates})
+    if "statuses" in updates:
+        # Tasks in a removed status move to the first status of the same category;
+        # every task's category follows its status.
+        new_keys = {x["key"] for x in updates["statuses"]}
+        for st in project_statuses(project):
+            if st["key"] not in new_keys:
+                to = pick_status({"statuses": updates["statuses"]}, None, st["category"])
+                await db.tasks.update_many({"org_id": org_id, "project_id": project_id, "status": st["key"]},
+                                           {"$set": {"status": to["key"]}})
+        for st in updates["statuses"]:
+            await db.tasks.update_many({"org_id": org_id, "project_id": project_id, "status": st["key"]},
+                                       {"$set": {"status_category": st["category"]}})
+    if "custom_fields" in updates:
+        removed = {f["id"] for f in project.get("custom_fields") or []} - {f["id"] for f in updates["custom_fields"]}
+        if removed:
+            await db.tasks.update_many({"org_id": org_id, "project_id": project_id},
+                                       {"$unset": {f"custom_values.{fid}": "" for fid in removed}})
     return await db.projects.find_one({"project_id": project_id}, {"_id": 0})
 
 @api.delete("/orgs/{org_id}/projects/{project_id}")
@@ -818,7 +921,7 @@ async def delete_sprint(org_id: str, sprint_id: str, user: dict = Depends(get_cu
 # ----------------------
 # Fields whose changes are written to the task activity log.
 ACTIVITY_FIELDS = ["title", "description", "status", "priority", "type", "assignee_ids", "tags",
-                   "project_id", "sprint_id", "start_date", "due_date", "estimate_hours"]
+                   "project_id", "sprint_id", "start_date", "due_date", "estimate_hours", "points"]
 
 def task_assignees(t: dict) -> list:
     """Assignees of a task; tasks made before multi-assignee only have assignee_id."""
@@ -905,13 +1008,18 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
     assignee_ids = await clean_people(org_id, ids)
     tags = clean_tags((body.tags or []) + ((tpl or {}).get("tags") or []))
     checklist = [{"id": new_id("ci"), "text": i["text"], "done": False} for i in (tpl or {}).get("checklist") or []]
+    project = await db.projects.find_one({"project_id": body.project_id, "org_id": org_id}, {"_id": 0})
+    if body.status and body.status not in {x["key"] for x in project_statuses(project)}:
+        raise HTTPException(status_code=400, detail="Unknown status for this project")
+    st = pick_status(project, body.status, "todo")
+    custom_values = {k: v for k, v in clean_custom_values(project, body.custom_values).items() if v is not None}
     repeat = body.repeat or "none"
     recurring_id = new_id("rec") if repeat in ("daily", "weekly", "monthly") else None
     doc = {
         "task_id": new_id("tsk"), "org_id": org_id,
         "project_id": body.project_id, "title": body.title,
-        "description": body.description, "status": body.status,
-        "priority": body.priority, "type": body.type,
+        "description": body.description, "status": st["key"], "status_category": st["category"],
+        "priority": body.priority, "type": body.type, "points": body.points, "custom_values": custom_values,
         "assignee_id": assignee_ids[0] if assignee_ids else None, "assignee_ids": assignee_ids,
         "watcher_ids": [user["user_id"]], "tags": tags,
         "sprint_id": body.sprint_id,
@@ -921,7 +1029,7 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "recurring_id": recurring_id, "repeat": repeat,
         "created_by": user["user_id"], "created_at": now_utc().isoformat(),
         "updated_at": now_utc().isoformat(),
-        "completed_at": None,
+        "completed_at": now_utc().isoformat() if st["category"] == "done" else None,
         "parent_id": body.parent_id, "checklist": checklist,
     }
     await db.tasks.insert_one(dict(doc))
@@ -932,8 +1040,9 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
     for title in (tpl or {}).get("subtasks") or []:
         await db.tasks.insert_one({
             **{k: doc[k] for k in ("org_id", "project_id", "sprint_id", "priority", "type", "created_by")},
-            "task_id": new_id("tsk"), "title": title, "description": "", "status": "todo",
-            "assignee_id": None, "assignee_ids": [], "watcher_ids": [user["user_id"]], "tags": [],
+            "task_id": new_id("tsk"), "title": title, "description": "",
+            "status": pick_status(project, None, "todo")["key"], "status_category": pick_status(project, None, "todo")["category"],
+            "points": None, "custom_values": {}, "assignee_id": None, "assignee_ids": [], "watcher_ids": [user["user_id"]], "tags": [],
             "start_date": None, "due_date": None, "estimate_hours": 0, "logged_minutes": 0,
             "recurring_id": None, "repeat": "none", "parent_id": doc["task_id"], "checklist": [],
             "created_at": now_utc().isoformat(), "updated_at": now_utc().isoformat(), "completed_at": None,
@@ -996,6 +1105,23 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     moving = "project_id" in updates and updates["project_id"] != task["project_id"]
     if "project_id" in updates and not moving:
         del updates["project_id"]
+    target = await db.projects.find_one({"project_id": updates.get("project_id", task["project_id"]), "org_id": org_id}, {"_id": 0})
+    if "status" in updates and updates["status"] not in {x["key"] for x in project_statuses(target)}:
+        raise HTTPException(status_code=400, detail="Unknown status for this project")
+    if moving and "status" not in updates:  # keep the status if the new project has it, else its category
+        updates["status"] = pick_status(target, task.get("status"), status_category(task))["key"]
+    if "status" in updates:
+        updates["status_category"] = pick_status(target, updates["status"])["category"]
+        if updates["status_category"] == "done" and not is_done(task):
+            updates["completed_at"] = now_utc().isoformat()
+        elif updates["status_category"] != "done":
+            updates["completed_at"] = None
+    custom_changes = {}
+    if moving:
+        updates["custom_values"] = {}  # fields belong to a project
+    elif "custom_values" in updates:
+        custom_changes = clean_custom_values(target, updates.pop("custom_values"))
+        updates.update({f"custom_values.{k}": v for k, v in custom_changes.items()})
     if moving:
         if task.get("parent_id"):
             raise HTTPException(status_code=400, detail="Move the parent task instead")
@@ -1005,16 +1131,17 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
         if not sid or not await db.sprints.find_one({"sprint_id": sid, "project_id": updates["project_id"]}):
             updates["sprint_id"] = None
     updates["updated_at"] = now_utc().isoformat()
-    if updates.get("status") == "done":
-        updates["completed_at"] = now_utc().isoformat()
     if updates.get("sprint_id"):
         updates["former_sprint_name"] = None
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
     if moving:  # subtasks follow their parent
-        await db.tasks.update_many({"org_id": org_id, "parent_id": task_id},
-                                   {"$set": {"project_id": updates["project_id"], "sprint_id": updates["sprint_id"]}})
+        async for sub in db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0}):
+            sst = pick_status(target, sub.get("status"), status_category(sub))
+            await db.tasks.update_one({"task_id": sub["task_id"]}, {"$set": {
+                "project_id": updates["project_id"], "sprint_id": updates["sprint_id"],
+                "status": sst["key"], "status_category": sst["category"], "custom_values": {}}})
     updated = await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
     before = {**task, "assignee_ids": task_assignees(task), "tags": task.get("tags") or []}
     for f in ACTIVITY_FIELDS:
@@ -1026,6 +1153,10 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     if "checklist" in updates:
         for action, text in checklist_changes(task.get("checklist"), updates["checklist"]):
             await log_activity(org_id, updated, user["user_id"], action, text=text)
+    names = {f["id"]: f["name"] for f in (target or {}).get("custom_fields") or []}
+    for fid, v in custom_changes.items():
+        if v != (task.get("custom_values") or {}).get(fid):
+            await log_activity(org_id, updated, user["user_id"], "custom_field_updated", text=names.get(fid, fid), new=v)
     return updated
 
 @api.post("/orgs/{org_id}/tasks/{task_id}/watch")
@@ -1072,18 +1203,20 @@ async def remove_dependency(org_id: str, task_id: str, other_id: str, user: dict
     return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
 
 COPY_FIELDS = ("project_id", "description", "priority", "type", "assignee_id", "assignee_ids",
-               "sprint_id", "start_date", "due_date", "estimate_hours", "tags")
+               "sprint_id", "start_date", "due_date", "estimate_hours", "tags", "points", "custom_values")
 
 @api.post("/orgs/{org_id}/tasks/{task_id}/duplicate")
 async def duplicate_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     src = await require_task_access(org_id, task_id, user)
     now = now_utc().isoformat()
+    first = pick_status(await db.projects.find_one({"project_id": src["project_id"]}, {"_id": 0}), None, "todo")
 
     def copy(t: dict, title: str, parent_id: Optional[str]) -> dict:
         return {
             **{k: t.get(k) for k in COPY_FIELDS}, "assignee_ids": task_assignees(t), "tags": t.get("tags") or [],
-            "task_id": new_id("tsk"), "org_id": org_id, "title": title, "status": "todo",
+            "task_id": new_id("tsk"), "org_id": org_id, "title": title,
+            "status": first["key"], "status_category": first["category"],
             "parent_id": parent_id, "logged_minutes": 0, "recurring_id": None, "repeat": "none",
             "checklist": [{**i, "done": False} for i in t.get("checklist") or []],
             "watcher_ids": [user["user_id"]], "created_by": user["user_id"],
@@ -1287,8 +1420,8 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
     for uid in user_ids:
         u = umap.get(uid, {})
         my_tasks = [t for t in tasks if uid in task_assignees(t)]
-        active_tasks = [t for t in my_tasks if t.get("status") != "done"]
-        in_progress = [t for t in my_tasks if t.get("status") == "in_progress"]
+        active_tasks = [t for t in my_tasks if not is_done(t)]
+        in_progress = [t for t in my_tasks if status_category(t) == "active"]
 
         my_entries = [e for e in entries if e.get("user_id") == uid]
         today_min = sum(e["minutes"] for e in my_entries if e.get("date") == today_iso)
@@ -1353,16 +1486,19 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
 # Sprint Burndown
 # ----------------------
 @api.get("/orgs/{org_id}/sprints/{sprint_id}/burndown")
-async def sprint_burndown(org_id: str, sprint_id: str, user: dict = Depends(get_current_user)):
+async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "points"] = "hours",
+                          user: dict = Depends(get_current_user)):
     await ensure_member(org_id, user["user_id"])
     sprint = await db.sprints.find_one({"sprint_id": sprint_id, "org_id": org_id}, {"_id": 0})
     if not sprint:
         raise HTTPException(status_code=404, detail="Sprint not found")
     tasks = await db.tasks.find({"org_id": org_id, "sprint_id": sprint_id}, {"_id": 0}).to_list(2000)
-    total_hours = sum(t.get("estimate_hours") or 0 for t in tasks)
+    size = (lambda t: t.get("points") or 0) if unit == "points" else (lambda t: t.get("estimate_hours") or 0)
+    total_hours = sum(size(t) for t in tasks)
+    total_points = sum(t.get("points") or 0 for t in tasks)
 
     if not sprint.get("start_date") or not sprint.get("end_date"):
-        return {"sprint_id": sprint_id, "total_estimate_hours": total_hours, "series": []}
+        return {"sprint_id": sprint_id, "unit": unit, "total_estimate_hours": total_hours, "total_points": total_points, "series": []}
 
     start_d = datetime.fromisoformat(sprint["start_date"]).date()
     end_d = datetime.fromisoformat(sprint["end_date"]).date()
@@ -1378,11 +1514,11 @@ async def sprint_burndown(org_id: str, sprint_id: str, user: dict = Depends(get_
         completed_hours = 0
         for t in tasks:
             ca = t.get("completed_at")
-            if not ca:
+            if not ca or not is_done(t):
                 continue
             ca_date = datetime.fromisoformat(ca.replace("Z", "+00:00") if "Z" in ca else ca).date() if isinstance(ca, str) else ca.date()
             if ca_date <= cursor_d:
-                completed_hours += t.get("estimate_hours") or 0
+                completed_hours += size(t)
         actual = round(total_hours - completed_hours, 2)
         series.append({
             "date": cursor_d.isoformat(),
@@ -1391,9 +1527,10 @@ async def sprint_burndown(org_id: str, sprint_id: str, user: dict = Depends(get_
         })
         cursor_d = cursor_d + timedelta(days=1)
 
-    completed_count = sum(1 for t in tasks if t.get("status") == "done")
+    completed_count = sum(1 for t in tasks if is_done(t))
     return {
-        "sprint_id": sprint_id,
+        "sprint_id": sprint_id, "unit": unit,
+        "total_points": total_points, "completed_points": sum(t.get("points") or 0 for t in tasks if is_done(t)),
         "sprint_name": sprint.get("name"),
         "start_date": sprint["start_date"],
         "end_date": sprint["end_date"],
@@ -1549,16 +1686,22 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         period_tasks = [t for t in tasks if (t.get("created_at") or "")[:10] <= end_iso]
         scoped_entries = [e for e in entries if start_iso <= (e.get("date") or "") <= end_iso]
         completed_tasks = sum(1 for t in period_tasks
-                              if t.get("status") == "done" and (t.get("completed_at") or "")[:10] <= end_iso)
+                              if is_done(t) and (t.get("completed_at") or "")[:10] <= end_iso)
         estimate_source = period_tasks
     else:
         date_list = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
         period_tasks = tasks
         scoped_entries = entries
-        completed_tasks = sum(1 for t in tasks if t.get("status") == "done")
+        completed_tasks = sum(1 for t in tasks if is_done(t))
         estimate_source = tasks
 
-    by_status = {"todo": 0, "in_progress": 0, "review": 0, "done": 0}
+    # Counts per status key, with each status's label, color and category for display.
+    projects_by_id = {p["project_id"]: p async for p in db.projects.find({"org_id": org_id}, {"_id": 0})}
+    status_meta = {x["key"]: x for x in DEFAULT_STATUSES}
+    for p in projects_by_id.values():
+        for x in project_statuses(p):
+            status_meta.setdefault(x["key"], x)
+    by_status = {k: 0 for k in ("todo", "in_progress", "review", "done")}
     for t in period_tasks:
         s = t.get("status", "todo")
         by_status[s] = by_status.get(s, 0) + 1
@@ -1577,6 +1720,7 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
     total_tasks = len(period_tasks)
     return {
         "by_status": by_status,
+        "statuses": {k: status_meta.get(k, {"key": k, "label": k, "color": "#94A3B8", "category": "todo"}) for k in by_status},
         "total_tasks": total_tasks,
         "completed_tasks": completed_tasks,
         "completion_rate": (completed_tasks / total_tasks * 100) if total_tasks else 0,
@@ -1783,7 +1927,7 @@ async def _build_and_send_digest():
         # Overdue tasks
         overdue = await db.tasks.find({
             "org_id": m["org_id"],
-            "status": {"$ne": "done"},
+            "status": {"$ne": "done"}, "status_category": {"$ne": "done"},
             "due_date": {"$lt": today.isoformat()},
         }, {"_id": 0}).to_list(1000)
 
@@ -1860,12 +2004,13 @@ async def _spawn_recurring():
         except (ValueError, KeyError):
             continue
         guard = 0
+        first = pick_status(await db.projects.find_one({"project_id": tpl["project_id"]}, {"_id": 0}), None, "todo")
         while next_start <= today and guard < 366:
             guard += 1
             task_doc = {
                 "task_id": new_id("tsk"), "org_id": tpl["org_id"],
                 "project_id": tpl["project_id"], "title": tpl["title"],
-                "description": tpl.get("description", ""), "status": "todo",
+                "description": tpl.get("description", ""), "status": first["key"], "status_category": first["category"],
                 "priority": tpl.get("priority", "medium"), "type": tpl.get("type", "routine"),
                 "assignee_id": tpl.get("assignee_id"), "sprint_id": tpl.get("sprint_id"),
                 "start_date": next_start.isoformat(), "due_date": next_start.isoformat(),

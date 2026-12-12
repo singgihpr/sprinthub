@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Hash } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, STATUS } from "@/lib/tasks";
+import { assigneesOf, unionStatuses } from "@/lib/tasks";
 import TaskDialog from "@/components/TaskDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
 import { useSearchParams } from "react-router-dom";
@@ -27,12 +27,6 @@ const VIEWS = [
   { key: "workload", label: "Workload", icon: Users },
 ];
 
-const TASK_STATUSES = [
-  { v: "todo", l: "To Do" },
-  { v: "in_progress", l: "In Progress" },
-  { v: "review", l: "Review" },
-  { v: "done", l: "Done" },
-];
 
 export default function Tasks() {
   const { currentOrg } = useOrg();
@@ -77,7 +71,8 @@ export default function Tasks() {
     return who.includes(assignee);
   });
   // Previous/next in the detail panel follow the status grouping used by List and Board.
-  const statusOrder = STATUS.map((s) => s.value);
+  const statusList = unionStatuses(projectFilter === "all" ? projects : projects.filter((p) => p.project_id === projectFilter));
+  const statusOrder = statusList.map((s) => s.key);
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
   const tagOptions = [{ value: "all", label: "All tags" },
     ...[...new Set(tasks.flatMap((t) => t.tags || []))].sort().map((t) => ({ value: t, label: `#${t}` }))];
@@ -86,7 +81,7 @@ export default function Tasks() {
   const listProps = { ...props, groupByProject, statusFilter };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
-  const statusOptions = [{ value: "all", label: "All statuses" }, ...TASK_STATUSES.map((s) => ({ value: s.v, label: s.l }))];
+  const statusOptions = [{ value: "all", label: "All statuses" }, ...statusList.map((s) => ({ value: s.key, label: s.label }))];
   const sprintOptions = [
     { value: "all", label: "All sprints" },
     { value: "backlog", label: "Backlog" },

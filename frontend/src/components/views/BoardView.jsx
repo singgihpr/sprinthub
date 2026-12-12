@@ -4,14 +4,8 @@ import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
-import { assigneesOf } from "@/lib/tasks";
-
-const COLUMNS = [
-  { key: "todo", label: "To Do", bar: "bg-slate-400" },
-  { key: "in_progress", label: "In Progress", bar: "bg-blue-500" },
-  { key: "review", label: "Review", bar: "bg-amber-500" },
-  { key: "done", label: "Done", bar: "bg-emerald-500" },
-];
+import { toast } from "sonner";
+import { assigneesOf, statusesOf, unionStatuses } from "@/lib/tasks";
 const PRIO = {
   urgent: "border-l-red-500",
   high: "border-l-orange-500",
@@ -25,8 +19,16 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
 
+  // One column per status of the projects shown.
+  const shown = projects.filter((p) => tasks.some((t) => t.project_id === p.project_id));
+  const columns = unionStatuses(shown.length ? shown : projects);
+
   const move = async (task, status) => {
     if (task.status === status) return;
+    if (!statusesOf(projectMap[task.project_id]).some((x) => x.key === status)) {
+      toast.error(`“${projectMap[task.project_id]?.name || "This project"}” has no such status`);
+      return;
+    }
     await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, { status });
     reload();
   };
@@ -40,14 +42,14 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-      {COLUMNS.map((col) => {
+    <div className="flex gap-4 overflow-x-auto pb-2">
+      {columns.map((col) => {
         const items = tasks.filter((t) => t.status === col.key);
         return (
-          <div key={col.key} className="bg-slate-100/60 rounded-lg p-3 min-h-[500px]" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, col.key)} data-testid={`board-col-${col.key}`}>
+          <div key={col.key} className="bg-slate-100/60 rounded-lg p-3 min-h-[500px] w-72 shrink-0" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, col.key)} data-testid={`board-col-${col.key}`}>
             <div className="flex items-center justify-between mb-3 px-2">
               <div className="flex items-center gap-2">
-                <div className={`w-2 h-2 rounded-full ${col.bar}`} />
+                <div className="w-2 h-2 rounded-full" style={{ background: col.color }} />
                 <span className="text-sm font-medium text-slate-700">{col.label}</span>
                 <span className="text-xs text-slate-400">{items.length}</span>
               </div>
@@ -69,6 +71,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
                       <Badge variant="secondary" className="text-[10px] capitalize">{t.type}</Badge>
                     </div>
                     <div className="text-sm font-medium text-slate-900 leading-snug">{t.title}</div>
+                    {t.points != null && <span className="inline-block mt-1.5 mr-1 text-[10px] font-medium rounded bg-indigo-50 text-indigo-700 px-1.5 py-0.5">{t.points} pts</span>}
                     {t.tags?.length > 0 && <div className="flex flex-wrap gap-1 mt-1.5">{t.tags.map((tag) => <Tag key={tag} tag={tag} />)}</div>}
                     <div className="flex items-center justify-between mt-3">
                       {who.length ? <AvatarStack ids={who} memberMap={memberMap} /> : <div className="h-6 w-6 rounded-full bg-slate-100" />}

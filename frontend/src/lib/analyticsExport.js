@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import html2canvas from "html2canvas";
 import { assigneesOf } from "@/lib/tasks";
 
-const STATUS_LABELS = { todo: "To Do", in_progress: "In Progress", review: "Review", done: "Done" };
+import { statusMeta } from "@/lib/tasks";
 
 const fmtHours = (mins) => (mins / 60).toFixed(1);
 
@@ -18,7 +18,7 @@ function buildSummaryRows(data) {
 }
 
 function buildStatusRows(data) {
-  return Object.entries(data.by_status).map(([k, v]) => [STATUS_LABELS[k] || k, String(v)]);
+  return Object.entries(data.by_status).map(([k, v]) => [data.statuses?.[k]?.label || k, String(v)]);
 }
 
 function buildDailyRows(data) {
@@ -32,7 +32,7 @@ function buildTaskRows({ tasks, projectMap, memberMap }) {
     return [
       t.title,
       proj ? proj.name : "—",
-      STATUS_LABELS[t.status] || t.status,
+      statusMeta(t, projectMap).label,
       names.length ? names.join(", ") : "Unassigned",
       fmtHours(t.logged_minutes || 0),
     ];

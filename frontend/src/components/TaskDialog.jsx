@@ -8,13 +8,8 @@ import { Combobox } from "@/components/ui/combobox";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import TaskComments from "@/components/TaskComments";
+import { statusesOf, firstStatus } from "@/lib/tasks";
 
-const STATUS = [
-  { v: "todo", l: "To Do" },
-  { v: "in_progress", l: "In Progress" },
-  { v: "review", l: "In Review" },
-  { v: "done", l: "Done" },
-];
 const PRIORITY = ["low", "medium", "high", "urgent"];
 const TYPE = ["task", "routine", "bug", "story"];
 
@@ -40,7 +35,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
       });
     } else {
       setForm({
-        title: "", description: "", status: "todo", priority: "medium", type: "task",
+        title: "", description: "", status: firstStatus(projects?.[0], "todo").key, priority: "medium", type: "task",
         project_id: projects?.[0]?.project_id || "", assignee_id: "", sprint_id: "",
         start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
       });
@@ -127,7 +122,8 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
           <div className="grid grid-cols-2 gap-4">
             <div>
               <Label>Project</Label>
-              <Combobox value={form.project_id} onValueChange={(v) => setForm({ ...form, project_id: v, sprint_id: "" })}
+              <Combobox value={form.project_id} onValueChange={(v) => setForm({ ...form, project_id: v, sprint_id: "",
+                  status: firstStatus(projects.find((p) => p.project_id === v), "todo").key })}
                 placeholder="Select project"
                 options={(projects || []).map((p) => ({ value: p.project_id, label: p.name }))}
                 className="mt-1.5" data-testid="task-project-select" />
@@ -142,7 +138,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
             <div>
               <Label>Status</Label>
               <Combobox value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}
-                options={STATUS.map((s) => ({ value: s.v, label: s.l }))} className="mt-1.5" />
+                options={statusesOf(projects?.find((p) => p.project_id === form.project_id)).map((s) => ({ value: s.key, label: s.label }))} className="mt-1.5" />
             </div>
             <div>
               <Label>Priority</Label>

@@ -13,6 +13,7 @@ import { Rocket, Plus, CalendarBlank, ChartLine, PencilSimple, FunnelSimple, Tra
 import BurndownDialog from "@/components/BurndownDialog";
 import ProjectDialog from "@/components/ProjectDialog";
 import IconAction from "@/components/IconAction";
+import { isDone } from "@/lib/tasks";
 
 const SPRINT_STATUSES = [
   { v: "planned", l: "Planned" },
@@ -83,8 +84,10 @@ export default function Sprints() {
 
   const sprintStats = (sid) => {
     const list = tasks.filter((t) => t.sprint_id === sid);
-    const done = list.filter((t) => t.status === "done").length;
-    return { total: list.length, done, progress: list.length ? (done / list.length) * 100 : 0 };
+    const done = list.filter(isDone).length;
+    const points = list.reduce((s, t) => s + (t.points || 0), 0);
+    const donePoints = list.filter(isDone).reduce((s, t) => s + (t.points || 0), 0);
+    return { total: list.length, done, points, donePoints, progress: list.length ? (done / list.length) * 100 : 0 };
   };
 
   return (
@@ -172,7 +175,9 @@ export default function Sprints() {
               </div>
               <div className="mt-4">
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-slate-500">{st.done} / {st.total} tasks</span>
+                  <span className="text-slate-500">
+                    {st.done} / {st.total} tasks{st.points > 0 && <> · {st.donePoints} / {st.points} pts</>}
+                  </span>
                   <span className="font-medium text-slate-700">{st.progress.toFixed(0)}%</span>
                 </div>
                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden">

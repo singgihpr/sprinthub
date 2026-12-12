@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Trash, UserPlus, Crown, WarningCircle } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import IconAction from "@/components/IconAction";
+import ProjectWorkflow from "@/components/ProjectWorkflow";
 
 const STATUS_OPTS = [
   { v: "planning", l: "Planning" },
@@ -128,8 +129,9 @@ export default function ProjectDialog({ open, onOpenChange, project, orgMembers,
           <DialogDescription>Update project details and manage who can see its tasks.</DialogDescription>
         </DialogHeader>
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="grid grid-cols-2">
+          <TabsList className={`grid ${project && canManage ? "grid-cols-3" : "grid-cols-2"}`}>
             <TabsTrigger value="details" data-testid="project-tab-details">Details</TabsTrigger>
+            {project && canManage && <TabsTrigger value="workflow" data-testid="project-tab-workflow">Workflow</TabsTrigger>}
             <TabsTrigger value="members" data-testid="project-tab-members">
               Members{membersLoaded ? ` (${projectMembers.length})` : ""}
             </TabsTrigger>
@@ -171,6 +173,12 @@ export default function ProjectDialog({ open, onOpenChange, project, orgMembers,
               </div>
             </div>
           </TabsContent>
+
+          {project && canManage && (
+            <TabsContent value="workflow" className="mt-4 max-h-[60vh] overflow-y-auto pr-1">
+              <ProjectWorkflow project={project} onSaved={onSaved} />
+            </TabsContent>
+          )}
 
           <TabsContent value="members" className="mt-4 space-y-4">
             <div className="rounded-lg border border-slate-200 divide-y divide-slate-100">
