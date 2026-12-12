@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
+import NotificationBell from "@/components/NotificationBell";
 import OrgSettingsDialog from "@/components/OrgSettingsDialog";
 
 const NAV = [
@@ -143,7 +144,10 @@ export default function AppShell() {
           <Button variant="ghost" size="sm" className="h-9 w-9 p-0 md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu" data-testid="mobile-menu-btn">
             <List size={20} />
           </Button>
-          <TaskTimer />
+          <div className="flex items-center gap-2">
+            <TaskTimer />
+            <NotificationBell />
+          </div>
         </header>
         <main className="flex-1 overflow-auto">
           <Outlet />

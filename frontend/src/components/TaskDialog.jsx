@@ -21,6 +21,8 @@ const TYPE = ["task", "routine", "bug", "story"];
 export default function TaskDialog({ open, onOpenChange, task, projects, members, sprints, onSaved }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
+  const [templates, setTemplates] = useState([]);
+  const [templateId, setTemplateId] = useState("");
   const [form, setForm] = useState({
     title: "", description: "", status: "todo", priority: "medium", type: "task",
     project_id: "", assignee_id: "", sprint_id: "", start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
@@ -43,7 +45,29 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
         start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
       });
     }
+    setTemplateId("");
   }, [task, open, projects]);
+
+  useEffect(() => {
+    if (open && !task && currentOrg) {
+      api.get(`/orgs/${currentOrg.org_id}/task-templates`).then(({ data }) => setTemplates(data)).catch(() => setTemplates([]));
+    }
+  }, [open, task, currentOrg]);
+
+  // A template fills the form; its checklist, tags and subtasks are added on create.
+  const pickTemplate = (id) => {
+    setTemplateId(id);
+    const tpl = templates.find((x) => x.template_id === id);
+    if (tpl) {
+      setForm((f) => ({ ...f, title: tpl.title, description: tpl.description, priority: tpl.priority, type: tpl.type, estimate_hours: tpl.estimate_hours }));
+    }
+  };
+  const deleteTemplate = async () => {
+    if (!templateId || !window.confirm("Delete this template?")) return;
+    await api.delete(`/orgs/${currentOrg.org_id}/task-templates/${templateId}`);
+    setTemplates(templates.filter((x) => x.template_id !== templateId));
+    setTemplateId("");
+  };
 
   const sprintOptions = [
     { value: "", label: "Backlog" },
@@ -64,7 +88,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
       delete payload.repeat;
       await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, payload);
     } else {
-      await api.post(`/orgs/${currentOrg.org_id}/tasks`, payload);
+      await api.post(`/orgs/${currentOrg.org_id}/tasks`, { ...payload, template_id: templateId || null });
     }
     onSaved?.();
     onOpenChange(false);
@@ -76,6 +100,22 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
         <DialogHeader><DialogTitle className="pr-6 leading-snug">{task ? task.title : "New task"}</DialogTitle></DialogHeader>
         <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
           <fieldset disabled={!canEdit} className="space-y-4 min-w-0">
+          {!task && templates.length > 0 && (
+            <div>
+              <Label>Template</Label>
+              <div className="flex gap-2 mt-1.5">
+                <Combobox value={templateId} onValueChange={pickTemplate} placeholder="Start from scratch"
+                  options={[{ value: "", label: "Start from scratch" }, ...templates.map((x) => ({ value: x.template_id, label: x.name }))]}
+                  data-testid="task-template-select" />
+                {templateId && <Button type="button" variant="outline" onClick={deleteTemplate}>Delete</Button>}
+              </div>
+              {templateId && (() => {
+                const tpl = templates.find((x) => x.template_id === templateId);
+                const parts = [tpl?.checklist?.length && `${tpl.checklist.length} checklist items`, tpl?.subtasks?.length && `${tpl.subtasks.length} subtasks`, tpl?.tags?.length && `tags ${tpl.tags.map((x) => `#${x}`).join(" ")}`].filter(Boolean);
+                return parts.length ? <p className="text-xs text-slate-500 mt-1.5">Also adds {parts.join(", ")}.</p> : null;
+              })()}
+            </div>
+          )}
           <div>
             <Label>Title</Label>
             <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} data-testid="task-title-input" className="mt-1.5" />

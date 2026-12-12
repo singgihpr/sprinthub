@@ -10,6 +10,7 @@ import AcceptInvite from "@/pages/AcceptInvite";
 import AppShell from "@/components/AppShell";
 import Dashboard from "@/pages/Dashboard";
 import Tasks from "@/pages/Tasks";
+import TaskPage from "@/pages/TaskPage";
 import Projects from "@/pages/Projects";
 import Sprints from "@/pages/Sprints";
 import Members from "@/pages/Members";
@@ -44,6 +45,7 @@ function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="tasks" element={<Tasks />} />
+        <Route path="tasks/:taskId" element={<TaskPage />} />
         <Route path="projects" element={<Projects />} />
         <Route path="sprints" element={<Sprints />} />
         <Route path="members" element={<Members />} />

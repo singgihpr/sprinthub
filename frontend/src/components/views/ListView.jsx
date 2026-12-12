@@ -4,8 +4,10 @@ import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
 import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye } from "@phosphor-icons/react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
+import { AvatarStack } from "@/components/PeoplePicker";
+import { Tag } from "@/components/TagPicker";
+import { assigneesOf } from "@/lib/tasks";
 
 const STATUS_STYLES = {
   todo: "bg-slate-100 text-slate-700",
@@ -43,7 +45,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
   };
 
   const renderRow = (t, showProjectCol = true) => {
-    const a = memberMap[t.assignee_id];
+    const who = assigneesOf(t);
+    const a = memberMap[who[0]];
     const logged = t.logged_minutes || 0;
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
@@ -59,6 +62,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           {t.parent_id && taskMap[t.parent_id] && (
             <div className="text-xs font-normal text-slate-500 mt-0.5 truncate">↳ {taskMap[t.parent_id].title}</div>
           )}
+          {(t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
           {!t.sprint_id && t.former_sprint_name && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" data-testid={`former-sprint-tag-${t.task_id}`}>
               from {t.former_sprint_name}
@@ -77,10 +81,12 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           <Badge className={`${PRIO[t.priority]} border-0 font-normal capitalize`}>{t.priority}</Badge>
         </td>
         <td className="px-4 py-3">
-          {a ? (
+          {who.length ? (
             <div className="flex items-center gap-2">
-              <Avatar className="h-6 w-6"><AvatarImage src={a.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{(a.name || a.email).slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-              <span className="text-slate-700 text-xs hidden sm:inline">{a.name || a.email}</span>
+              <AvatarStack ids={who} memberMap={memberMap} />
+              <span className="text-slate-700 text-xs hidden sm:inline truncate max-w-[9rem]">
+                {who.length === 1 ? (a?.name || a?.email) : `${who.length} people`}
+              </span>
             </div>
           ) : <span className="text-slate-400 text-xs">Unassigned</span>}
         </td>

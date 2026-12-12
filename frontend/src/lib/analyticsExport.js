@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import html2canvas from "html2canvas";
+import { assigneesOf } from "@/lib/tasks";
 
 const STATUS_LABELS = { todo: "To Do", in_progress: "In Progress", review: "Review", done: "Done" };
 
@@ -27,12 +28,12 @@ function buildDailyRows(data) {
 function buildTaskRows({ tasks, projectMap, memberMap }) {
   return tasks.map((t) => {
     const proj = projectMap[t.project_id];
-    const a = memberMap[t.assignee_id];
+    const names = assigneesOf(t).map((id) => memberMap[id]?.name || memberMap[id]?.email).filter(Boolean);
     return [
       t.title,
       proj ? proj.name : "—",
       STATUS_LABELS[t.status] || t.status,
-      a ? (a.name || a.email) : "Unassigned",
+      names.length ? names.join(", ") : "Unassigned",
       fmtHours(t.logged_minutes || 0),
     ];
   });

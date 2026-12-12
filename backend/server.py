@@ -207,12 +207,15 @@ class TaskCreate(BaseModel):
     priority: str = "medium"  # low/medium/high/urgent
     type: str = "task"  # task/routine/bug/story
     assignee_id: Optional[str] = None
+    assignee_ids: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
     sprint_id: Optional[str] = None
     start_date: Optional[str] = None
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = 0
     repeat: Optional[Literal["none", "daily", "weekly", "monthly"]] = "none"
     parent_id: Optional[str] = None  # set to create a subtask
+    template_id: Optional[str] = None  # copy checklist, tags and subtasks from a template
 
 class ChecklistItem(BaseModel):
     id: str = Field(..., min_length=1, max_length=40)
@@ -226,11 +229,23 @@ class TaskUpdate(BaseModel):
     priority: Optional[str] = None
     type: Optional[str] = None
     assignee_id: Optional[str] = None
+    assignee_ids: Optional[List[str]] = None
+    watcher_ids: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+    project_id: Optional[str] = None
     sprint_id: Optional[str] = None
     start_date: Optional[str] = None
     due_date: Optional[str] = None
     estimate_hours: Optional[float] = None
     checklist: Optional[List[ChecklistItem]] = Field(None, max_length=200)
+
+class TemplateCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    task_id: str
+    name: str = Field(..., min_length=1, max_length=120)
+
+class NotificationsRead(BaseModel):
+    ids: Optional[List[str]] = None  # none = mark all as read
 
 # Fields a client may clear by sending null.
 TASK_NULLABLE = {"assignee_id", "sprint_id", "start_date", "due_date"}
@@ -790,14 +805,51 @@ async def delete_sprint(org_id: str, sprint_id: str, user: dict = Depends(get_cu
 # Tasks
 # ----------------------
 # Fields whose changes are written to the task activity log.
-ACTIVITY_FIELDS = ["title", "description", "status", "priority", "type", "assignee_id",
-                   "sprint_id", "start_date", "due_date", "estimate_hours"]
+ACTIVITY_FIELDS = ["title", "description", "status", "priority", "type", "assignee_ids", "tags",
+                   "project_id", "sprint_id", "start_date", "due_date", "estimate_hours"]
 
-async def log_activity(org_id: str, task_id: str, user_id: str, action: str, **extra):
+def task_assignees(t: dict) -> list:
+    """Assignees of a task; tasks made before multi-assignee only have assignee_id."""
+    if t.get("assignee_ids") is not None:
+        return t["assignee_ids"]
+    return [t["assignee_id"]] if t.get("assignee_id") else []
+
+def clean_tags(tags: list) -> list:
+    out = []
+    for tag in tags or []:
+        tag = " ".join(str(tag).split())[:30].lower()
+        if tag and tag not in out:
+            out.append(tag)
+    return out[:20]
+
+async def org_member_ids(org_id: str) -> set:
+    ms = await db.memberships.find({"org_id": org_id}, {"_id": 0, "user_id": 1}).to_list(1000)
+    return {m["user_id"] for m in ms}
+
+async def clean_people(org_id: str, ids: list) -> list:
+    """Keep only workspace members, without duplicates, in the given order."""
+    members = await org_member_ids(org_id)
+    return list(dict.fromkeys(i for i in ids or [] if i in members))
+
+async def notify(org_id: str, task: dict, actor_id: str, activity: dict, extra: tuple = ()):
+    """In-app notification for the task's watchers and assignees (never the actor)."""
+    recipients = (set(task.get("watcher_ids") or []) | set(task_assignees(task)) | set(extra)) - {actor_id}
+    if not recipients:
+        return
+    now = now_utc().isoformat()
+    await db.notifications.insert_many([{
+        "notification_id": new_id("ntf"), "org_id": org_id, "user_id": uid,
+        "actor_id": actor_id, "task_id": task["task_id"], "task_title": task.get("title"),
+        "activity": activity, "read": False, "created_at": now,
+    } for uid in recipients])
+
+async def log_activity(org_id: str, task: dict, user_id: str, action: str, **extra):
+    """Record a task event and tell the people following the task."""
     await db.task_activity.insert_one({
-        "activity_id": new_id("act"), "org_id": org_id, "task_id": task_id,
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": task["task_id"],
         "user_id": user_id, "action": action, "created_at": now_utc().isoformat(), **extra,
     })
+    await notify(org_id, task, user_id, {"action": action, **extra})
 
 def checklist_changes(old: list, new: list) -> list:
     """Describe checklist edits as (action, text) pairs."""
@@ -832,6 +884,15 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         if parent["project_id"] != body.project_id:
             raise HTTPException(status_code=400, detail="A subtask must be in its parent's project")
         body.repeat = "none"
+    tpl = None
+    if body.template_id:
+        tpl = await db.task_templates.find_one({"template_id": body.template_id, "org_id": org_id}, {"_id": 0})
+        if not tpl:
+            raise HTTPException(status_code=404, detail="Template not found")
+    ids = body.assignee_ids if body.assignee_ids is not None else ([body.assignee_id] if body.assignee_id else [])
+    assignee_ids = await clean_people(org_id, ids)
+    tags = clean_tags((body.tags or []) + ((tpl or {}).get("tags") or []))
+    checklist = [{"id": new_id("ci"), "text": i["text"], "done": False} for i in (tpl or {}).get("checklist") or []]
     repeat = body.repeat or "none"
     recurring_id = new_id("rec") if repeat in ("daily", "weekly", "monthly") else None
     doc = {
@@ -839,7 +900,9 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "project_id": body.project_id, "title": body.title,
         "description": body.description, "status": body.status,
         "priority": body.priority, "type": body.type,
-        "assignee_id": body.assignee_id, "sprint_id": body.sprint_id,
+        "assignee_id": assignee_ids[0] if assignee_ids else None, "assignee_ids": assignee_ids,
+        "watcher_ids": [user["user_id"]], "tags": tags,
+        "sprint_id": body.sprint_id,
         "start_date": body.start_date, "due_date": body.due_date,
         "estimate_hours": body.estimate_hours or 0,
         "logged_minutes": 0,
@@ -847,13 +910,22 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "created_by": user["user_id"], "created_at": now_utc().isoformat(),
         "updated_at": now_utc().isoformat(),
         "completed_at": None,
-        "parent_id": body.parent_id, "checklist": [],
+        "parent_id": body.parent_id, "checklist": checklist,
     }
     await db.tasks.insert_one(dict(doc))
     doc.pop("_id", None)
-    await log_activity(org_id, doc["task_id"], user["user_id"], "created")
+    await log_activity(org_id, doc, user["user_id"], "created")
     if body.parent_id:
-        await log_activity(org_id, body.parent_id, user["user_id"], "subtask_added", text=body.title)
+        await log_activity(org_id, parent, user["user_id"], "subtask_added", text=body.title)
+    for title in (tpl or {}).get("subtasks") or []:
+        await db.tasks.insert_one({
+            **{k: doc[k] for k in ("org_id", "project_id", "sprint_id", "priority", "type", "created_by")},
+            "task_id": new_id("tsk"), "title": title, "description": "", "status": "todo",
+            "assignee_id": None, "assignee_ids": [], "watcher_ids": [user["user_id"]], "tags": [],
+            "start_date": None, "due_date": None, "estimate_hours": 0, "logged_minutes": 0,
+            "recurring_id": None, "repeat": "none", "parent_id": doc["task_id"], "checklist": [],
+            "created_at": now_utc().isoformat(), "updated_at": now_utc().isoformat(), "completed_at": None,
+        })
     if recurring_id:
         base = body.start_date or now_utc().date().isoformat()
         try:
@@ -865,7 +937,8 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
             "recurring_id": recurring_id, "org_id": org_id, "project_id": body.project_id,
             "title": body.title, "description": body.description or "",
             "priority": body.priority, "type": body.type,
-            "assignee_id": body.assignee_id, "sprint_id": body.sprint_id,
+            "assignee_id": doc["assignee_id"], "assignee_ids": assignee_ids, "tags": tags,
+            "sprint_id": body.sprint_id,
             "estimate_hours": body.estimate_hours or 0,
             "frequency": repeat, "next_start": next_start.isoformat(),
             "active": True, "created_by": user["user_id"],
@@ -897,6 +970,28 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     await require_not_guest(org_id, user)
     task = await require_task_access(org_id, task_id, user)
     updates = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in TASK_NULLABLE}
+    # assignee_id stays in step with assignee_ids (its first entry) for older readers.
+    if "assignee_ids" in updates:
+        updates["assignee_ids"] = await clean_people(org_id, updates["assignee_ids"])
+        updates["assignee_id"] = updates["assignee_ids"][0] if updates["assignee_ids"] else None
+    elif "assignee_id" in updates:
+        updates["assignee_ids"] = await clean_people(org_id, [updates["assignee_id"]] if updates["assignee_id"] else [])
+        updates["assignee_id"] = updates["assignee_ids"][0] if updates["assignee_ids"] else None
+    if "watcher_ids" in updates:
+        updates["watcher_ids"] = await clean_people(org_id, updates["watcher_ids"])
+    if "tags" in updates:
+        updates["tags"] = clean_tags(updates["tags"])
+    moving = "project_id" in updates and updates["project_id"] != task["project_id"]
+    if "project_id" in updates and not moving:
+        del updates["project_id"]
+    if moving:
+        if task.get("parent_id"):
+            raise HTTPException(status_code=400, detail="Move the parent task instead")
+        await require_project_access(org_id, updates["project_id"], user)
+        # Sprints belong to one project: keep the sprint only if it is in the new project.
+        sid = updates.get("sprint_id")
+        if not sid or not await db.sprints.find_one({"sprint_id": sid, "project_id": updates["project_id"]}):
+            updates["sprint_id"] = None
     updates["updated_at"] = now_utc().isoformat()
     if updates.get("status") == "done":
         updates["completed_at"] = now_utc().isoformat()
@@ -905,16 +1000,114 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
+    if moving:  # subtasks follow their parent
+        await db.tasks.update_many({"org_id": org_id, "parent_id": task_id},
+                                   {"$set": {"project_id": updates["project_id"], "sprint_id": updates["sprint_id"]}})
+    updated = await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+    before = {**task, "assignee_ids": task_assignees(task), "tags": task.get("tags") or []}
     for f in ACTIVITY_FIELDS:
-        if f in updates and updates[f] != task.get(f):
+        if f in updates and updates[f] != before.get(f):
             if f == "description":  # long text: record that it changed, not the text
-                await log_activity(org_id, task_id, user["user_id"], "updated", field=f)
+                await log_activity(org_id, updated, user["user_id"], "updated", field=f)
             else:
-                await log_activity(org_id, task_id, user["user_id"], "updated", field=f, old=task.get(f), new=updates[f])
+                await log_activity(org_id, updated, user["user_id"], "updated", field=f, old=before.get(f), new=updates[f])
     if "checklist" in updates:
         for action, text in checklist_changes(task.get("checklist"), updates["checklist"]):
-            await log_activity(org_id, task_id, user["user_id"], action, text=text)
+            await log_activity(org_id, updated, user["user_id"], action, text=text)
+    return updated
+
+@api.post("/orgs/{org_id}/tasks/{task_id}/watch")
+async def watch_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)  # guests may follow tasks too
+    await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$addToSet": {"watcher_ids": user["user_id"]}})
     return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
+@api.delete("/orgs/{org_id}/tasks/{task_id}/watch")
+async def unwatch_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$pull": {"watcher_ids": user["user_id"]}})
+    return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
+COPY_FIELDS = ("project_id", "description", "priority", "type", "assignee_id", "assignee_ids",
+               "sprint_id", "start_date", "due_date", "estimate_hours", "tags")
+
+@api.post("/orgs/{org_id}/tasks/{task_id}/duplicate")
+async def duplicate_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    src = await require_task_access(org_id, task_id, user)
+    now = now_utc().isoformat()
+
+    def copy(t: dict, title: str, parent_id: Optional[str]) -> dict:
+        return {
+            **{k: t.get(k) for k in COPY_FIELDS}, "assignee_ids": task_assignees(t), "tags": t.get("tags") or [],
+            "task_id": new_id("tsk"), "org_id": org_id, "title": title, "status": "todo",
+            "parent_id": parent_id, "logged_minutes": 0, "recurring_id": None, "repeat": "none",
+            "checklist": [{**i, "done": False} for i in t.get("checklist") or []],
+            "watcher_ids": [user["user_id"]], "created_by": user["user_id"],
+            "created_at": now, "updated_at": now, "completed_at": None,
+        }
+
+    doc = copy(src, f"{src['title']} (copy)", src.get("parent_id"))
+    await db.tasks.insert_one(dict(doc))
+    if not src.get("parent_id"):
+        subs = await db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0}).to_list(1000)
+        for st in subs:
+            await db.tasks.insert_one(copy(st, st["title"], doc["task_id"]))
+    doc.pop("_id", None)
+    await log_activity(org_id, doc, user["user_id"], "duplicated", text=src["title"])
+    return doc
+
+# ----------------------
+# Task templates
+# ----------------------
+@api.get("/orgs/{org_id}/task-templates")
+async def list_templates(org_id: str, user: dict = Depends(get_current_user)):
+    await ensure_member(org_id, user["user_id"])
+    return await db.task_templates.find({"org_id": org_id}, {"_id": 0}).sort("name", 1).to_list(500)
+
+@api.post("/orgs/{org_id}/task-templates")
+async def create_template(org_id: str, body: TemplateCreate, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    t = await require_task_access(org_id, body.task_id, user)
+    subs = await db.tasks.find({"org_id": org_id, "parent_id": body.task_id}, {"_id": 0, "title": 1}).to_list(1000)
+    doc = {
+        "template_id": new_id("tpl"), "org_id": org_id, "name": body.name,
+        "title": t["title"], "description": t.get("description") or "",
+        "priority": t.get("priority", "medium"), "type": t.get("type", "task"),
+        "estimate_hours": t.get("estimate_hours") or 0, "tags": t.get("tags") or [],
+        "checklist": [{"text": i["text"]} for i in t.get("checklist") or []],
+        "subtasks": [s["title"] for s in subs],
+        "created_by": user["user_id"], "created_at": now_utc().isoformat(),
+    }
+    await db.task_templates.insert_one(dict(doc))
+    doc.pop("_id", None)
+    return doc
+
+@api.delete("/orgs/{org_id}/task-templates/{template_id}")
+async def delete_template(org_id: str, template_id: str, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    await db.task_templates.delete_one({"template_id": template_id, "org_id": org_id})
+    return {"ok": True}
+
+# ----------------------
+# Notifications (in-app)
+# ----------------------
+@api.get("/orgs/{org_id}/notifications")
+async def list_notifications(org_id: str, user: dict = Depends(get_current_user)):
+    await ensure_member(org_id, user["user_id"])
+    q = {"org_id": org_id, "user_id": user["user_id"]}
+    items = await db.notifications.find(q, {"_id": 0}).sort("created_at", -1).to_list(40)
+    unread = await db.notifications.count_documents({**q, "read": False})
+    return {"items": items, "unread": unread}
+
+@api.post("/orgs/{org_id}/notifications/read")
+async def read_notifications(org_id: str, body: NotificationsRead, user: dict = Depends(get_current_user)):
+    await ensure_member(org_id, user["user_id"])
+    q = {"org_id": org_id, "user_id": user["user_id"], "read": False}
+    if body.ids:
+        q["notification_id"] = {"$in": body.ids}
+    await db.notifications.update_many(q, {"$set": {"read": True}})
+    return {"ok": True}
 
 @api.get("/orgs/{org_id}/tasks/{task_id}/activity")
 async def task_activity(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
@@ -931,6 +1124,7 @@ async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_curren
     await db.tasks.delete_many({"org_id": org_id, "task_id": {"$in": ids}})
     await db.time_entries.delete_many({"task_id": {"$in": ids}})
     await db.task_activity.delete_many({"task_id": {"$in": ids}})
+    await db.notifications.delete_many({"task_id": {"$in": ids}})
     return {"ok": True}
 
 # ----------------------
@@ -1048,7 +1242,7 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
     rows = []
     for uid in user_ids:
         u = umap.get(uid, {})
-        my_tasks = [t for t in tasks if t.get("assignee_id") == uid]
+        my_tasks = [t for t in tasks if uid in task_assignees(t)]
         active_tasks = [t for t in my_tasks if t.get("status") != "done"]
         in_progress = [t for t in my_tasks if t.get("status") == "in_progress"]
 
@@ -1204,6 +1398,10 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     }
     await db.comments.insert_one(dict(doc))
     doc.pop("_id", None)
+    # Commenting follows the task; watchers, assignees and mentioned members are told.
+    await db.tasks.update_one({"task_id": task_id}, {"$addToSet": {"watcher_ids": user["user_id"]}})
+    mentioned = [u for u in mentioned_users if u in await org_member_ids(org_id)]
+    await notify(org_id, task, user["user_id"], {"action": "commented", "text": body.body[:140]}, tuple(mentioned))
     doc["author_name"] = user.get("name") or user.get("email")
     doc["author_email"] = user.get("email")
     doc["author_picture"] = user.get("picture")

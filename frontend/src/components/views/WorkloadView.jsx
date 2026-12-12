@@ -1,11 +1,12 @@
 import React, { useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { assigneesOf } from "@/lib/tasks";
 
 export default function WorkloadView({ tasks, members }) {
   const workload = useMemo(() => {
     const rows = members.map((m) => {
-      const mine = tasks.filter((t) => t.assignee_id === m.user_id && t.status !== "done");
+      const mine = tasks.filter((t) => assigneesOf(t).includes(m.user_id) && t.status !== "done");
       const hours = mine.reduce((s, t) => s + (t.estimate_hours || 0), 0);
       const logged = mine.reduce((s, t) => s + (t.logged_minutes || 0), 0) / 60;
       return {
@@ -20,7 +21,7 @@ export default function WorkloadView({ tasks, members }) {
         },
       };
     });
-    const unassigned = tasks.filter((t) => !t.assignee_id && t.status !== "done");
+    const unassigned = tasks.filter((t) => assigneesOf(t).length === 0 && t.status !== "done");
     if (unassigned.length) {
       rows.push({
         user: { user_id: "unassigned", name: "Unassigned", email: "" },

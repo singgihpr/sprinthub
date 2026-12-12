@@ -69,7 +69,7 @@ def main():
     # Activity log, checklist and subtasks.
     acts = owner.get(f"{base}/activity").json()
     assert acts[0]["action"] == "created", acts
-    assert any(a.get("field") == "assignee_id" and a["new"] is None for a in acts), acts
+    assert any(a.get("field") == "assignee_ids" and a["new"] == [] for a in acts), acts
     owner.patch(base, json={"checklist": [{"id": "a", "text": "Write", "done": False}]})
     t = owner.patch(base, json={"checklist": [{"id": "a", "text": "Write", "done": True}]}).json()
     assert t["checklist"] == [{"id": "a", "text": "Write", "done": True}], t
@@ -86,6 +86,45 @@ def main():
     ids = [x["task_id"] for x in owner.get(f"{BASE}/orgs/{oid}/tasks").json()]
     assert parent not in ids and child not in ids, ids  # subtasks go with the parent
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{sub['task_id']}")
+
+    # Multi-assignee, tags, watchers and notifications.
+    member = user("member")
+    assert owner.post(f"{BASE}/orgs/{oid}/members", json={"email": member.email, "name": "M", "role": "member"}).is_success
+    assert owner.post(f"{BASE}/orgs/{oid}/projects/{prj}/members", json={"user_id": member.user_id}).is_success
+    t = owner.patch(base, json={"assignee_ids": [member.user_id, owner.user_id, member.user_id, "nobody"],
+                                "tags": [" Design ", "design", "QA"]}).json()
+    assert t["assignee_ids"] == [member.user_id, owner.user_id] and t["assignee_id"] == member.user_id, t
+    assert t["tags"] == ["design", "qa"], t["tags"]
+    n = member.get(f"{BASE}/orgs/{oid}/notifications").json()
+    assert n["unread"] >= 1 and any(x["activity"].get("field") == "assignee_ids" for x in n["items"]), n
+    assert member.post(f"{BASE}/orgs/{oid}/notifications/read", json={}).is_success
+    assert member.get(f"{BASE}/orgs/{oid}/notifications").json()["unread"] == 0
+    assert guest.post(f"{base}/watch").json()["watcher_ids"].count(guest.user_id) == 1  # guests may watch
+    member.post(f"{base}/comments", json={"body": "On it"})
+    kinds = [x["activity"]["action"] for x in guest.get(f"{BASE}/orgs/{oid}/notifications").json()["items"]]
+    assert "commented" in kinds, kinds
+    assert not member.get(f"{BASE}/orgs/{oid}/notifications").json()["unread"]  # never notified of own comment
+    assert guest.delete(f"{base}/watch").is_success
+
+    # Duplicate (with subtasks), template and move to another project.
+    st = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Sub", "project_id": prj, "parent_id": task}).json()
+    dup = owner.post(f"{base}/duplicate").json()
+    assert dup["title"] == "T (copy)" and dup["status"] == "todo" and dup["checklist"][0]["done"] is False, dup
+    all_tasks = owner.get(f"{BASE}/orgs/{oid}/tasks").json()
+    assert any(x.get("parent_id") == dup["task_id"] and x["title"] == "Sub" for x in all_tasks)
+    tpl = owner.post(f"{BASE}/orgs/{oid}/task-templates", json={"task_id": task, "name": "Release"}).json()
+    assert tpl["subtasks"] == ["Sub"] and tpl["tags"] == ["design", "qa"], tpl
+    made = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "From tpl", "project_id": prj, "template_id": tpl["template_id"]}).json()
+    assert [i["text"] for i in made["checklist"]] == ["Write"] and made["tags"] == ["design", "qa"], made
+    prj2 = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "P2", "key": "PB"}).json()["project_id"]
+    assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{st['task_id']}", json={"project_id": prj2}).status_code == 400
+    moved = owner.patch(f"{BASE}/orgs/{oid}/tasks/{dup['task_id']}", json={"project_id": prj2}).json()
+    assert moved["project_id"] == prj2 and moved["sprint_id"] is None
+    all_tasks = owner.get(f"{BASE}/orgs/{oid}/tasks").json()
+    assert all(x["project_id"] == prj2 for x in all_tasks if x.get("parent_id") == dup["task_id"])
+    for x in (dup["task_id"], made["task_id"], st["task_id"]):
+        owner.delete(f"{BASE}/orgs/{oid}/tasks/{x}")
+    owner.delete(f"{BASE}/orgs/{oid}/task-templates/{tpl['template_id']}")
 
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success

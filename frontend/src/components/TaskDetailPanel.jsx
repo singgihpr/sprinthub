@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -7,60 +8,28 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Progress } from "@/components/ui/progress";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import IconAction from "@/components/IconAction";
 import TaskComments from "@/components/TaskComments";
+import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
+import TagPicker from "@/components/TagPicker";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X } from "@phosphor-icons/react";
+import { useAuth } from "@/context/AuthContext";
+import { STATUS, STATUS_LABEL, cap, assigneesOf, initials, describeActivity } from "@/lib/tasks";
+import {
+  Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
+  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye,
+} from "@phosphor-icons/react";
 
-const STATUS = [
-  { value: "todo", label: "To Do" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "review", label: "In Review" },
-  { value: "done", label: "Done" },
-];
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const PRIORITY = ["low", "medium", "high", "urgent"].map((v) => ({ value: v, label: cap(v) }));
 const TYPE = ["task", "routine", "bug", "story"].map((v) => ({ value: v, label: cap(v) }));
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 const fmtMin = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
-const initials = (m) => (m?.name || m?.email || "?").slice(0, 2).toUpperCase();
-const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.value, s.label]));
-const FIELD_LABEL = {
-  status: "status", priority: "priority", type: "type", assignee_id: "assignee", sprint_id: "sprint",
-  start_date: "start date", due_date: "due date", estimate_hours: "estimate",
-};
-
-// One readable sentence per activity entry.
-function describeActivity(a, memberMap, sprintMap) {
-  const q = (x) => `“${x}”`;
-  const val = (f, v) => {
-    if (v === null || v === undefined || v === "") {
-      return { assignee_id: "Unassigned", sprint_id: "Backlog" }[f] || "none";
-    }
-    if (f === "status") return STATUS_LABEL[v] || v;
-    if (f === "priority" || f === "type") return cap(String(v));
-    if (f === "assignee_id") return memberMap[v]?.name || memberMap[v]?.email || "a former member";
-    if (f === "sprint_id") return sprintMap[v]?.name || "a deleted sprint";
-    if (f === "estimate_hours") return `${v}h`;
-    return String(v);
-  };
-  switch (a.action) {
-    case "created": return "created this task";
-    case "subtask_added": return `added subtask ${q(a.text)}`;
-    case "checklist_added": return `added checklist item ${q(a.text)}`;
-    case "checklist_removed": return `removed checklist item ${q(a.text)}`;
-    case "checklist_checked": return `completed ${q(a.text)}`;
-    case "checklist_unchecked": return `reopened ${q(a.text)}`;
-    case "updated":
-      if (a.field === "description") return "updated the description";
-      if (a.field === "title") return `renamed the task to ${q(a.new)}`;
-      return `changed ${FIELD_LABEL[a.field] || a.field} from ${val(a.field, a.old)} to ${val(a.field, a.new)}`;
-    default: return a.action;
-  }
-}
 
 function Field({ label, children }) {
   return (
@@ -71,8 +40,11 @@ function Field({ label, children }) {
   );
 }
 
-export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open, onOpenChange, projects, members, sprints, onChanged }) {
+// The task detail: used in the side panel and on the full page (/tasks/:taskId).
+export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onClose, variant = "panel", projects, members, sprints, onChanged }) {
   const { currentOrg } = useOrg();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const canEdit = currentOrg?.role !== "guest";
   const [t, setT] = useState(task);
   const [entries, setEntries] = useState([]);
@@ -100,7 +72,7 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
     setActivity(data);
   }, [task?.task_id, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (open) { loadEntries(); loadActivity(); setShowAllActivity(false); } }, [open, loadEntries, loadActivity]);
+  useEffect(() => { loadEntries(); loadActivity(); setShowAllActivity(false); }, [loadEntries, loadActivity]);
 
   if (!t) return null;
 
@@ -110,6 +82,12 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
   const sprint = sprints.find((s) => s.sprint_id === t.sprint_id);
   const creator = memberMap[t.created_by];
   const sprintMap = Object.fromEntries(sprints.map((s) => [s.sprint_id, s]));
+  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const allTags = [...new Set(allTasks.flatMap((x) => x.tags || []))];
+  const watching = (t.watcher_ids || []).includes(user?.user_id);
+  const navIndex = navList.findIndex((x) => x.task_id === t.task_id);
+  const prevTask = navIndex > 0 ? navList[navIndex - 1] : null;
+  const nextTask = navIndex >= 0 && navIndex < navList.length - 1 ? navList[navIndex + 1] : null;
   const parent = allTasks.find((x) => x.task_id === t.parent_id);
   const subtasks = allTasks.filter((x) => x.parent_id === t.task_id);
   const checklist = t.checklist || [];
@@ -139,7 +117,7 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
     toast.success("Timer started");
   };
   const copyLink = async () => {
-    const url = `${window.location.origin}/tasks?task=${t.task_id}`;
+    const url = `${window.location.origin}/tasks/${t.task_id}`;
     await navigator.clipboard.writeText(url);
     toast.success("Link copied");
   };
@@ -147,8 +125,25 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
     const msg = subtasks.length ? `Delete this task and its ${subtasks.length} subtask(s)?` : "Delete this task?";
     if (!window.confirm(msg)) return;
     await api.delete(base);
-    onOpenChange(false);
+    onClose?.();
     onChanged?.();
+  };
+  const toggleWatch = async () => {
+    const { data } = await (watching ? api.delete(`${base}/watch`) : api.post(`${base}/watch`));
+    setT(data);
+    onChanged?.();
+  };
+  const duplicate = async () => {
+    const { data } = await api.post(`${base}/duplicate`);
+    toast.success("Task duplicated");
+    onChanged?.();
+    onOpenTask?.(data);
+  };
+  const saveTemplate = async () => {
+    const name = window.prompt("Template name", t.title);
+    if (!name?.trim()) return;
+    await api.post(`/orgs/${currentOrg.org_id}/task-templates`, { task_id: t.task_id, name: name.trim() });
+    toast.success("Saved as template");
   };
   const logTime = async (e) => {
     e.preventDefault();
@@ -193,14 +188,16 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
     { value: "", label: "Backlog" },
     ...sprints.filter((s) => s.project_id === t.project_id).map((s) => ({ value: s.sprint_id, label: s.name })),
   ];
-  const memberOptions = [{ value: "", label: "Unassigned" }, ...members.map((m) => ({ value: m.user_id, label: m.name || m.email }))];
+  const projectOptions = projects.map((p) => ({ value: p.project_id, label: p.name }));
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:max-w-2xl p-0 flex flex-col gap-0" data-testid="task-detail-panel">
+    <div className="flex flex-col h-full min-h-0">
         {/* Header */}
-        <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-3 pr-12">
-          <div className="min-w-0 flex-1 text-xs text-slate-500 truncate">
+        <div className={`flex items-center gap-1 border-b border-slate-200 px-5 py-3 ${variant === "panel" ? "pr-12" : ""}`}>
+          {variant === "page" && (
+            <IconAction label="Back to tasks" onClick={() => navigate("/tasks")} data-testid="detail-back"><ArrowLeft size={16} /></IconAction>
+          )}
+          <div className="min-w-0 flex-1 text-xs text-slate-500 truncate ml-1">
             <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 mr-1.5">{project?.key || "—"}</span>
             {project?.name} <span className="mx-1">›</span> {sprint?.name || "Backlog"}
             {parent && (
@@ -210,16 +207,40 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
               </>
             )}
           </div>
+          {navList.length > 1 && navIndex >= 0 && (
+            <>
+              <IconAction label="Previous task" disabled={!prevTask} onClick={() => onOpenTask?.(prevTask)} data-testid="detail-prev"><CaretUp size={16} /></IconAction>
+              <IconAction label="Next task" disabled={!nextTask} onClick={() => onOpenTask?.(nextTask)} data-testid="detail-next"><CaretDown size={16} /></IconAction>
+            </>
+          )}
+          <IconAction label={watching ? "Stop watching" : "Watch task"} onClick={toggleWatch} className={watching ? "text-indigo-600" : ""} data-testid="detail-watch">
+            {watching ? <Eye size={16} weight="fill" /> : <Eye size={16} />}
+          </IconAction>
           {canEdit && <IconAction label="Start timer" onClick={startTimer} data-testid="detail-start-timer"><Play size={16} /></IconAction>}
-          <IconAction label="Copy link" onClick={copyLink} data-testid="detail-copy-link"><LinkSimple size={16} /></IconAction>
-          {canEdit && <IconAction label="Delete task" onClick={del} className="hover:text-red-600" data-testid="detail-delete"><Trash size={16} /></IconAction>}
+          {variant === "panel" && (
+            <IconAction label="Open full page" onClick={() => navigate(`/tasks/${t.task_id}`)} data-testid="detail-full-page"><ArrowsOut size={16} /></IconAction>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="More actions" data-testid="detail-more"><DotsThree size={18} weight="bold" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onSelect={copyLink}><LinkSimple size={15} className="mr-2" /> Copy link</DropdownMenuItem>
+              {canEdit && <DropdownMenuItem onSelect={duplicate} data-testid="detail-duplicate"><Copy size={15} className="mr-2" /> Duplicate</DropdownMenuItem>}
+              {canEdit && <DropdownMenuItem onSelect={saveTemplate} data-testid="detail-save-template"><BookmarkSimple size={15} className="mr-2" /> Save as template</DropdownMenuItem>}
+              {canEdit && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={del} className="text-red-600 focus:text-red-700" data-testid="detail-delete"><Trash size={15} className="mr-2" /> Delete task</DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+        <div className={`flex-1 overflow-y-auto px-5 py-5 space-y-6 ${variant === "page" ? "w-full max-w-3xl mx-auto md:px-8" : ""}`}>
           {/* Title & description */}
           <div>
-            <SheetTitle className="sr-only">{t.title}</SheetTitle>
-            <SheetDescription className="sr-only">Task details</SheetDescription>
             <Textarea
               value={t.title} rows={1} readOnly={!canEdit}
               onChange={(e) => setT({ ...t, title: e.target.value })}
@@ -235,14 +256,21 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
               <Field label="Status">
                 <Combobox value={t.status} onValueChange={(v) => save({ status: v })} options={STATUS} className="h-9" data-testid="detail-status" />
               </Field>
-              <Field label="Assignee">
-                <Combobox value={t.assignee_id || ""} onValueChange={(v) => save({ assignee_id: v || null })} options={memberOptions} className="h-9" data-testid="detail-assignee" />
+              <Field label="Assignees">
+                <PeoplePicker value={assigneesOf(t)} onChange={(ids) => save({ assignee_ids: ids })} members={members} placeholder="Unassigned" data-testid="detail-assignees" />
               </Field>
               <Field label="Priority">
                 <Combobox value={t.priority} onValueChange={(v) => save({ priority: v })} options={PRIORITY} className="h-9" />
               </Field>
               <Field label="Type">
                 <Combobox value={t.type || "task"} onValueChange={(v) => save({ type: v })} options={TYPE} className="h-9" />
+              </Field>
+              <Field label="Tags">
+                <TagPicker value={t.tags || []} onChange={(tags) => save({ tags })} allTags={allTags} />
+              </Field>
+              <Field label="Project">
+                <Combobox value={t.project_id} onValueChange={(v) => v !== t.project_id && save({ project_id: v, sprint_id: null })}
+                  options={projectOptions} disabled={Boolean(t.parent_id)} className="h-9" data-testid="detail-project" />
               </Field>
               <Field label="Sprint">
                 <Combobox value={t.sprint_id || ""} onValueChange={(v) => save({ sprint_id: v || null })} options={sprintOptions} className="h-9" />
@@ -259,6 +287,9 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
                   onChange={(e) => setT({ ...t, estimate_hours: e.target.value })}
                   onBlur={(e) => { const v = parseFloat(e.target.value) || 0; if (v !== task.estimate_hours) save({ estimate_hours: v }); }}
                   aria-label="Estimate in hours" />
+              </Field>
+              <Field label="Watchers">
+                <PeoplePicker value={t.watcher_ids || []} onChange={(ids) => save({ watcher_ids: ids })} members={members} placeholder="No watchers" data-testid="detail-watchers" />
               </Field>
             </fieldset>
             {t.recurring_id && t.repeat && t.repeat !== "none" && (
@@ -290,7 +321,7 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
               {subtasks.length > 0 && (
                 <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md mb-2">
                   {subtasks.map((st) => {
-                    const a = memberMap[st.assignee_id];
+                    const a = memberMap[assigneesOf(st)[0]];
                     return (
                       <li key={st.task_id} className="flex items-center gap-3 px-3 py-2 text-sm">
                         <Checkbox checked={st.status === "done"} disabled={!canEdit} onCheckedChange={() => toggleSubtask(st)} aria-label={`Mark ${st.title} done`} />
@@ -398,7 +429,7 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
                   const m = memberMap[a.user_id];
                   return (
                     <li key={a.activity_id} className="text-xs text-slate-600 flex gap-2">
-                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, memberMap, sprintMap)}</span>
+                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, { memberMap, sprintMap, projectMap })}</span>
                       <span className="text-slate-400 shrink-0">{fmtDate(a.created_at)}</span>
                     </li>
                   );
@@ -412,6 +443,17 @@ export default function TaskDetailPanel({ task, allTasks = [], onOpenTask, open,
             <TaskComments taskId={t.task_id} members={members} />
           </section>
         </div>
+    </div>
+  );
+}
+
+export default function TaskDetailPanel({ task, open, onOpenChange, ...props }) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full sm:max-w-2xl p-0 flex flex-col gap-0" data-testid="task-detail-panel">
+        <SheetTitle className="sr-only">{task?.title || "Task"}</SheetTitle>
+        <SheetDescription className="sr-only">Task details</SheetDescription>
+        {task && <TaskDetail key={task.task_id} task={task} onClose={() => onOpenChange(false)} {...props} />}
       </SheetContent>
     </Sheet>
   );

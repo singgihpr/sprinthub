@@ -1,8 +1,10 @@
 import React from "react";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { AvatarStack } from "@/components/PeoplePicker";
+import { Tag } from "@/components/TagPicker";
+import { assigneesOf } from "@/lib/tasks";
 
 const COLUMNS = [
   { key: "todo", label: "To Do", bar: "bg-slate-400" },
@@ -52,7 +54,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
             </div>
             <div className="space-y-2">
               {items.map((t) => {
-                const a = memberMap[t.assignee_id];
+                const who = assigneesOf(t);
                 return (
                   <div
                     key={t.task_id}
@@ -67,10 +69,9 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
                       <Badge variant="secondary" className="text-[10px] capitalize">{t.type}</Badge>
                     </div>
                     <div className="text-sm font-medium text-slate-900 leading-snug">{t.title}</div>
+                    {t.tags?.length > 0 && <div className="flex flex-wrap gap-1 mt-1.5">{t.tags.map((tag) => <Tag key={tag} tag={tag} />)}</div>}
                     <div className="flex items-center justify-between mt-3">
-                      {a ? (
-                        <Avatar className="h-6 w-6"><AvatarImage src={a.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{(a.name || a.email).slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-                      ) : <div className="h-6 w-6 rounded-full bg-slate-100" />}
+                      {who.length ? <AvatarStack ids={who} memberMap={memberMap} /> : <div className="h-6 w-6 rounded-full bg-slate-100" />}
                       <span className="text-[10px] text-slate-500 font-mono">{t.due_date?.slice(5) || ""}</span>
                     </div>
                   </div>

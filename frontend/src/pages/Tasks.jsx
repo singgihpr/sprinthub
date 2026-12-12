@@ -1,5 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { api } from "@/lib/api";
+import React, { useEffect, useRef, useState } from "react";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket } from "@phosphor-icons/react";
+import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Hash } from "@phosphor-icons/react";
+import useTaskData from "@/lib/useTaskData";
+import { assigneesOf, STATUS } from "@/lib/tasks";
 import TaskDialog from "@/components/TaskDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
 import { useSearchParams } from "react-router-dom";
@@ -38,10 +39,8 @@ export default function Tasks() {
   const { user } = useAuth();
   const canEdit = currentOrg?.role !== "guest";
   const [view, setView] = useState("list");
-  const [tasks, setTasks] = useState([]);
-  const [projects, setProjects] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [sprints, setSprints] = useState([]);
+  const { tasks, projects, members, sprints, load } = useTaskData();
+  const [tagFilter, setTagFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState(() => localStorage.getItem("task_assignee_filter") || "all");
   const [projectFilter, setProjectFilter] = useState("all");
@@ -52,27 +51,15 @@ export default function Tasks() {
   // The open task lives in the URL (?task=ID) so its link can be shared.
   const [searchParams, setSearchParams] = useSearchParams();
   const detailId = searchParams.get("task");
-  const detailTask = tasks.find((t) => t.task_id === detailId) || null;
+  // Keep showing the last task while a new one (e.g. a duplicate) is not loaded yet,
+  // so the panel does not close and reopen.
+  const lastDetail = useRef(null);
+  const found = tasks.find((t) => t.task_id === detailId) || null;
+  if (found) lastDetail.current = found;
+  if (!detailId) lastDetail.current = null;
+  const detailTask = detailId ? found || lastDetail.current : null;
   const openDetail = (task) => setSearchParams((p) => { p.set("task", task.task_id); return p; });
   const closeDetail = () => setSearchParams((p) => { p.delete("task"); return p; });
-
-  const load = useCallback(async () => {
-    if (!currentOrg) return;
-    const [t, p, m, s] = await Promise.all([
-      api.get(`/orgs/${currentOrg.org_id}/tasks`),
-      api.get(`/orgs/${currentOrg.org_id}/projects`),
-      api.get(`/orgs/${currentOrg.org_id}/members`),
-      api.get(`/orgs/${currentOrg.org_id}/sprints`),
-    ]);
-    setTasks(t.data); setProjects(p.data); setMembers(m.data); setSprints(s.data);
-  }, [currentOrg]);
-
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    const h = () => load();
-    window.addEventListener("data-changed", h);
-    return () => window.removeEventListener("data-changed", h);
-  }, [load]);
 
   useEffect(() => { localStorage.setItem("task_assignee_filter", assignee); }, [assignee]);
 
@@ -82,11 +69,18 @@ export default function Tasks() {
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (sprintFilter === "backlog" && t.sprint_id) return false;
     if (sprintFilter !== "all" && sprintFilter !== "backlog" && t.sprint_id !== sprintFilter) return false;
+    if (tagFilter !== "all" && !(t.tags || []).includes(tagFilter)) return false;
+    const who = assigneesOf(t);
     if (assignee === "all") return true;
-    if (assignee === "me") return t.assignee_id === user?.user_id;
-    if (assignee === "unassigned") return !t.assignee_id;
-    return t.assignee_id === assignee;
+    if (assignee === "me") return who.includes(user?.user_id);
+    if (assignee === "unassigned") return who.length === 0;
+    return who.includes(assignee);
   });
+  // Previous/next in the detail panel follow the status grouping used by List and Board.
+  const statusOrder = STATUS.map((s) => s.value);
+  const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
+  const tagOptions = [{ value: "all", label: "All tags" },
+    ...[...new Set(tasks.flatMap((t) => t.tags || []))].sort().map((t) => ({ value: t, label: `#${t}` }))];
 
   const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load };
   const listProps = { ...props, groupByProject, statusFilter };
@@ -147,6 +141,11 @@ export default function Tasks() {
           <Combobox value={sprintFilter} onValueChange={setSprintFilter} options={sprintOptions}
             icon={<Rocket size={14} className="mr-1 text-slate-400 shrink-0" />}
             className="h-10 w-full sm:w-48 bg-white" data-testid="sprint-filter" />
+          {tagOptions.length > 1 && (
+            <Combobox value={tagFilter} onValueChange={setTagFilter} options={tagOptions}
+              icon={<Hash size={14} className="mr-1 text-slate-400 shrink-0" />}
+              className="h-10 w-full sm:w-40 bg-white" data-testid="tag-filter" />
+          )}
           <Combobox value={assignee} onValueChange={setAssignee} options={assigneeOptions}
             icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />}
             className="h-10 w-full sm:w-52 bg-white" data-testid="assignee-filter" />
@@ -172,7 +171,7 @@ export default function Tasks() {
       />
       <TaskDetailPanel
         open={Boolean(detailTask)} onOpenChange={(o) => { if (!o) closeDetail(); }}
-        task={detailTask} allTasks={tasks} onOpenTask={openDetail}
+        task={detailTask} allTasks={tasks} navList={navList} onOpenTask={openDetail}
         projects={projects} members={members} sprints={sprints}
         onChanged={load}
       />
