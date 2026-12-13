@@ -41,14 +41,15 @@ export default function Tasks() {
   const [tagFilter, setTagFilter] = useState([]);
   const [tagMode, setTagMode] = useState("any"); // task has any / all of the chosen tags
   const [query, setQuery] = useState("");
-  const [assignee, setAssignee] = useState(() => localStorage.getItem("task_assignee_filter") || "all");
-  const [projectFilter, setProjectFilter] = useState("all");
+  // Links from search (Ctrl+K) can set a filter: ?project=, ?sprint=, ?assignee=, ?new=1.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [assignee, setAssignee] = useState(() => searchParams.get("assignee") || localStorage.getItem("task_assignee_filter") || "all");
+  const [projectFilter, setProjectFilter] = useState(() => searchParams.get("project") || "all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [sprintFilter, setSprintFilter] = useState("all");
+  const [sprintFilter, setSprintFilter] = useState(() => searchParams.get("sprint") || "all");
   const [groupBy, setGroupBy] = useState(() => localStorage.getItem("task_group_by") || "none");
   const [dialog, setDialog] = useState({ open: false, task: null });
   // The open task lives in the URL (?task=ID) so its link can be shared.
-  const [searchParams, setSearchParams] = useSearchParams();
   const detailId = searchParams.get("task");
   // Keep showing the last task while a new one (e.g. a duplicate) is not loaded yet,
   // so the panel does not close and reopen.
@@ -61,6 +62,17 @@ export default function Tasks() {
   const closeDetail = () => setSearchParams((p) => { p.delete("task"); return p; });
 
   useEffect(() => { localStorage.setItem("task_assignee_filter", assignee); }, [assignee]);
+  // Apply filter links again when search opens this page while it is already open.
+  useEffect(() => {
+    const p = searchParams.get("project"), s = searchParams.get("sprint"), a = searchParams.get("assignee");
+    if (p) setProjectFilter(p);
+    if (s) setSprintFilter(s);
+    if (a) setAssignee(a);
+    if (searchParams.get("new") === "1" && canEdit) setDialog({ open: true, task: null });
+    if (p || s || a || searchParams.get("new")) {
+      setSearchParams((q) => { ["project", "sprint", "assignee", "new"].forEach((k) => q.delete(k)); return q; }, { replace: true });
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem("task_group_by", groupBy); }, [groupBy]);
 
   const filtered = tasks.filter((t) => {
@@ -82,7 +94,18 @@ export default function Tasks() {
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
   const allTags = [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
 
-  const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load };
+  // Fields for a task made with quick add: the filtered project (or the last one used), and the
+  // assignee, sprint and tag filters, so the new task stays visible in the current view.
+  const newTask = (status, projectId) => {
+    const lastId = localStorage.getItem("quick_add_project");
+    const project = projects.find((p) => p.project_id === (projectId || (projectFilter !== "all" ? projectFilter : lastId)))
+      || projects.find((p) => p.project_id === lastId) || projects[0];
+    if (!project) return null;
+    const sprint = sprints.find((s) => s.sprint_id === sprintFilter && s.project_id === project.project_id);
+    const who = assignee === "me" ? [user?.user_id] : !["all", "unassigned"].includes(assignee) ? [assignee] : [];
+    return { project, assignee_ids: who, sprint_id: sprint?.sprint_id || null, tags: tagFilter };
+  };
+  const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load, newTask: canEdit ? newTask : null };
   const listProps = { ...props, groupBy, statusFilter, tagFilter };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];

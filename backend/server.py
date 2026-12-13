@@ -1775,6 +1775,26 @@ async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "p
 import re as _re
 MENTION_RE = _re.compile(r"@([\w.+-]+@[\w-]+\.[\w.-]+)")
 
+@api.get("/orgs/{org_id}/my-comments")
+async def my_assigned_comments(org_id: str, user: dict = Depends(get_current_user)):
+    """Open comments assigned to the current user, with their task, for My Work."""
+    m = await ensure_member(org_id, user["user_id"])
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    comments = await db.comments.find({"org_id": org_id, "assignee_id": user["user_id"], "resolved": {"$ne": True}},
+                                      {"_id": 0}).sort("created_at", -1).to_list(200)
+    tq = {"org_id": org_id, "task_id": {"$in": list({c["task_id"] for c in comments})}}
+    if allowed is not None:
+        tq["project_id"] = {"$in": allowed}
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1})}
+    authors = {u["user_id"]: u async for u in db.users.find({"user_id": {"$in": list({c["author_id"] for c in comments})}}, {"_id": 0, "user_id": 1, "name": 1, "email": 1})}
+    out = []
+    for c in comments:
+        if c["task_id"] in tasks:
+            a = authors.get(c["author_id"], {})
+            out.append({**c, "task_title": tasks[c["task_id"]]["title"], "project_id": tasks[c["task_id"]]["project_id"],
+                        "author_name": a.get("name") or a.get("email")})
+    return out
+
 @api.get("/orgs/{org_id}/tasks/{task_id}/comments")
 async def list_comments(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
     await require_task_access(org_id, task_id, user)

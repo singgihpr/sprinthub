@@ -7,6 +7,7 @@ import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye, Lock } from "@ph
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
+import QuickAdd from "@/components/QuickAdd";
 import { toast } from "sonner";
 import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
 
@@ -17,7 +18,7 @@ const PRIO = {
   low: "bg-slate-50 text-slate-500",
 };
 
-export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [] }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
@@ -106,7 +107,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
     );
   };
 
-  const TaskTable = ({ rows, showProjectCol = true }) => {
+  const TaskTable = ({ rows, showProjectCol = true, groupId = "all", projectId }) => {
     const colCount = showProjectCol ? 8 : 7;
     const sections = statusFilter === "all"
       ? [...new Set([...statuses.map((x) => x.key), ...rows.map((t) => t.status)])].filter((st) => rows.some((t) => t.status === st))
@@ -140,6 +141,14 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
                 </tr>
               )}
               {(st ? rows.filter((t) => t.status === st) : rows).map((t) => renderRow(t, showProjectCol))}
+              {newTask && (st || statusFilter !== "all") && (
+                <tr className="border-t border-slate-100">
+                  <td colSpan={colCount} className="px-4 py-1.5">
+                    <QuickAdd id={`list-${groupId}-${st || statusFilter}`} status={st || statusFilter} onCreated={reload}
+                      newTask={(status) => newTask(status, projectId)} />
+                  </td>
+                </tr>
+              )}
             </React.Fragment>
           ))}
         </tbody>
@@ -206,7 +215,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="border-t border-slate-100 overflow-x-auto">
-                  <TaskTable rows={rows} showProjectCol={!project} />
+                  <TaskTable rows={rows} showProjectCol={!project} groupId={id} projectId={project && id !== "__none__" ? id : undefined} />
                 </div>
               </CollapsibleContent>
             </div>

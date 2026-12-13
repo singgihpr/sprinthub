@@ -285,6 +285,15 @@ def main():
     assert guest.get(f"{BASE}/orgs/{oid}/analytics", params={"project_id": other}).status_code == 403
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{tA}"); owner.delete(f"{BASE}/orgs/{oid}/tasks/{tB}")
 
+    # My Work: open comments assigned to me.
+    mw = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Review me", "project_id": prj}).json()["task_id"]
+    c1 = owner.post(f"{BASE}/orgs/{oid}/tasks/{mw}/comments", json={"body": "Please check", "assignee_id": admin.user_id}).json()
+    mine = admin.get(f"{BASE}/orgs/{oid}/my-comments").json()
+    assert [(c["comment_id"], c["task_title"]) for c in mine] == [(c1["comment_id"], "Review me")], mine
+    admin.patch(f"{BASE}/orgs/{oid}/tasks/{mw}/comments/{c1['comment_id']}", json={"resolved": True})
+    assert admin.get(f"{BASE}/orgs/{oid}/my-comments").json() == []
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{mw}")
+
     # Workspace activity log: who changed what, kept after the task is deleted.
     logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
     admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})

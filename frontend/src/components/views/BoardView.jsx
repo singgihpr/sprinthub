@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
 import { toast } from "sonner";
+import QuickAdd from "@/components/QuickAdd";
 import { assigneesOf, statusesOf, unionStatuses } from "@/lib/tasks";
 const PRIO = {
   urgent: "border-l-red-500",
@@ -13,7 +14,7 @@ const PRIO = {
   low: "border-l-slate-200",
 };
 
-export default function BoardView({ tasks, projects, members, onEdit, reload }) {
+export default function BoardView({ tasks, projects, members, onEdit, reload, newTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
@@ -81,6 +82,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload }) 
                 );
               })}
             </div>
+            {newTask && <QuickAdd id={`board-${col.key}`} status={col.key} newTask={newTask} onCreated={reload} className="mt-2 px-2" />}
           </div>
         );
       })}

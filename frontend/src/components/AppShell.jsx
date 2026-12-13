@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useOrg } from "@/context/OrgContext";
@@ -11,14 +11,16 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Gear, UserCircle, List, X,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Gear, UserCircle, List, X,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
 import NotificationBell from "@/components/NotificationBell";
+import CommandPalette from "@/components/CommandPalette";
 import OrgSettingsDialog from "@/components/OrgSettingsDialog";
 
 const NAV = [
+  { to: "/my-work", label: "My Work", icon: Target, roles: ["owner", "admin", "manager", "member"] },
   { to: "/dashboard", label: "Dashboard", icon: House },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderOpen },
@@ -39,6 +41,15 @@ export default function AppShell() {
   const [orgSettingsOpen, setOrgSettingsOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on small screens
+  const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
   const handleLogout = async () => { await logout(); nav("/login"); };
   const initials = (user?.name || user?.email || "?").slice(0, 2).toUpperCase();
@@ -146,6 +157,12 @@ export default function AppShell() {
           <Button variant="ghost" size="sm" className="h-9 w-9 p-0 md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu" data-testid="mobile-menu-btn">
             <List size={20} />
           </Button>
+          <button type="button" onClick={() => setSearchOpen(true)} data-testid="search-btn"
+            className="flex items-center gap-2 h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 md:mr-auto md:w-72">
+            <MagnifyingGlass size={16} />
+            <span className="hidden sm:inline flex-1 text-left">Search…</span>
+            <kbd className="hidden sm:inline text-[10px] font-mono rounded border border-slate-200 px-1.5 py-0.5 text-slate-400">{isMac ? "⌘K" : "Ctrl K"}</kbd>
+          </button>
           <div className="flex items-center gap-2">
             <TaskTimer />
             <NotificationBell />
@@ -171,6 +188,7 @@ export default function AppShell() {
       </Dialog>
 
       <OrgSettingsDialog open={orgSettingsOpen} onOpenChange={setOrgSettingsOpen} />
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
     </div>
   );
 }
