@@ -74,6 +74,8 @@ export function describeActivity(a, maps = {}) {
   };
   switch (a.action) {
     case "created": return "created this task";
+    case "due_soon": return `Due ${a.when} (${a.due})`;
+    case "overdue": return `Overdue since ${a.due}`;
     case "time_logged": return `logged ${fmtDuration(a.minutes)} on ${a.date}${a.text && a.text !== "Timer" ? ` (${q(a.text)})` : a.text === "Timer" ? " with the timer" : ""}`;
     case "time_deleted": return `deleted ${fmtDuration(a.minutes)} logged on ${a.date}${a.owner_id && a.owner_id !== a.user_id ? ` by ${personName(memberMap[a.owner_id])}` : ""}`;
     case "time_updated": {

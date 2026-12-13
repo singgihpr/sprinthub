@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Call one of the app's cron endpoints: spawn-recurring or weekly-digest.
+# Call one of the app's cron endpoints: spawn-recurring, weekly-digest or due-reminders.
 # Installed by /etc/cron.d/sprinthub-cron (see DEPLOYMENT.md).
 # The secret is read from .env and sent on stdin, so it never shows in `ps`.
 set -euo pipefail
-job=${1:?usage: run-cron.sh spawn-recurring|weekly-digest}
+job=${1:?usage: run-cron.sh spawn-recurring|weekly-digest|due-reminders}
 cd "$(dirname "$0")/.."
 secret=$(grep -m1 '^WEBHOOK_CRON_SECRET=' .env | cut -d= -f2- | tr -d '"'"'"'\r')
 [ -n "$secret" ] || { echo "$(date -u +%FT%TZ) $job: WEBHOOK_CRON_SECRET is not set in .env" >&2; exit 1; }

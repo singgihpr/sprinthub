@@ -294,6 +294,37 @@ def main():
     assert admin.get(f"{BASE}/orgs/{oid}/my-comments").json() == []
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{mw}")
 
+    # Bulk edit: one change for many tasks, errors per task.
+    b1 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Bulk 1", "project_id": prj}).json()["task_id"]
+    b2 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Bulk 2", "project_id": prj, "assignee_ids": [owner.user_id]}).json()["task_id"]
+    b3 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Bulk 3", "project_id": pc}).json()["task_id"]  # custom statuses
+    bulk = f"{BASE}/orgs/{oid}/bulk/tasks"
+    r = owner.post(bulk, json={"task_ids": [b1, b2, b3], "status": "in_progress", "priority": "high", "due_date": "2026-05-01",
+                               "add_assignee_ids": [admin.user_id], "remove_assignee_ids": [owner.user_id]}).json()
+    assert r["updated"] == [b1, b2] and [e["task_id"] for e in r["errors"]] == [b3], r
+    got = {t["task_id"]: t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json()}
+    assert all(got[i]["status"] == "in_progress" and got[i]["priority"] == "high" and got[i]["due_date"] == "2026-05-01"
+               and got[i]["assignee_ids"] == [admin.user_id] for i in (b1, b2)), [got[b1], got[b2]]
+    assert got[b3]["status"] != "in_progress"
+    assert any(a["action"] == "updated" and a.get("field") == "priority" for a in owner.get(f"{BASE}/orgs/{oid}/tasks/{b1}/activity").json())
+    assert guest.post(bulk, json={"task_ids": [b1], "priority": "low"}).status_code == 403
+    owner.post(bulk, json={"task_ids": [b1], "due_date": ""})
+    assert next(t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["task_id"] == b1)["due_date"] is None
+    # Inbox: assigned tab, and deadline reminders once per task and day.
+    assigned = admin.get(f"{BASE}/orgs/{oid}/notifications", params={"kind": "assigned"}).json()["items"]
+    assert {n["task_id"] for n in assigned} >= {b1, b2}, assigned
+    today_wib = dt.datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    owner.post(bulk, json={"task_ids": [b2], "due_date": today_wib.isoformat()})
+    cron_hdr = {"Authorization": f"Bearer {os.environ['WEBHOOK_CRON_SECRET']}"}
+    for run in ("a", "b"):  # a second run (new id) must not repeat reminders
+        assert httpx.post(f"{BASE}/cron/due-reminders", headers={**cron_hdr, "X-Webhook-Id": f"due-{b2}-{run}"}).json()["ok"]
+    due = [n for n in admin.get(f"{BASE}/orgs/{oid}/notifications", params={"kind": "deadline"}).json()["items"] if n["task_id"] == b2]
+    assert len(due) == 1 and due[0]["activity"] == {"action": "due_soon", "when": "today", "due": today_wib.isoformat()}, due
+    page1 = admin.get(f"{BASE}/orgs/{oid}/notifications", params={"limit": 1}).json()
+    assert len(page1["items"]) == 1 and page1["next_before"]
+    r = owner.post(f"{bulk}/delete", json={"task_ids": [b1, b2, b3]}).json()
+    assert r["deleted"] == [b1, b2, b3] and not r["errors"], r
+
     # Workspace activity log: who changed what, kept after the task is deleted.
     logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
     admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})

@@ -975,8 +975,21 @@ async def notify(org_id: str, task: dict, actor_id: str, activity: dict, extra: 
     await db.notifications.insert_many([{
         "notification_id": new_id("ntf"), "org_id": org_id, "user_id": uid,
         "actor_id": actor_id, "task_id": task["task_id"], "task_title": task.get("title"),
-        "activity": activity, "read": False, "created_at": now,
+        "activity": activity, "kind": notification_kind(task, activity, uid), "read": False, "created_at": now,
     } for uid in recipients])
+
+def notification_kind(task: dict, activity: dict, uid: str) -> str:
+    """Inbox tab of a notification: mention, assigned, deadline or update."""
+    action = activity.get("action")
+    if action in ("due_soon", "overdue"):
+        return "deadline"
+    if uid in (activity.get("mentions") or []):
+        return "mention"
+    if action == "comment_assigned" or (action == "created" and uid in task_assignees(task)):
+        return "assigned"
+    if activity.get("field") == "assignee_ids" and uid in (activity.get("new") or []) and uid not in (activity.get("old") or []):
+        return "assigned"
+    return "update"
 
 async def log_activity(org_id: str, task: dict, user_id: str, action: str, quiet: bool = False, **extra):
     """Record a task event and tell the people following the task (unless quiet)."""
@@ -1108,6 +1121,69 @@ async def stop_recurring(org_id: str, recurring_id: str, user: dict = Depends(ge
     await require_project_access(org_id, tpl["project_id"], user)
     await db.recurring_tasks.update_one({"recurring_id": recurring_id, "org_id": org_id}, {"$set": {"active": False}})
     return {"status": "stopped"}
+
+class BulkTaskUpdate(BaseModel):
+    task_ids: List[str] = Field(..., min_length=1, max_length=200)
+    status: Optional[str] = None
+    priority: Optional[Literal["low", "medium", "high", "urgent"]] = None
+    sprint_id: Optional[str] = None          # "" moves the tasks to the backlog
+    due_date: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")  # "" clears it
+    add_assignee_ids: List[str] = []
+    remove_assignee_ids: List[str] = []
+
+class BulkTaskIds(BaseModel):
+    task_ids: List[str] = Field(..., min_length=1, max_length=200)
+
+def _error_text(e: Exception) -> str:
+    return e.detail if isinstance(e, HTTPException) else "Could not update"
+
+@api.post("/orgs/{org_id}/bulk/tasks")
+async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depends(get_current_user)):
+    """Apply one change to many tasks. Each task goes through update_task, so checks,
+    activity and notifications are the same as editing it alone. Returns per-task errors."""
+    await require_not_guest(org_id, user)
+    sprint = None
+    if body.sprint_id:
+        sprint = await db.sprints.find_one({"sprint_id": body.sprint_id, "org_id": org_id}, {"_id": 0})
+        if not sprint:
+            raise HTTPException(status_code=404, detail="Sprint not found")
+    updated, errors = [], []
+    for task_id in dict.fromkeys(body.task_ids):
+        try:
+            task = await require_task_access(org_id, task_id, user)
+            changes = {}
+            if body.status is not None:
+                changes["status"] = body.status
+            if body.priority is not None:
+                changes["priority"] = body.priority
+            if body.sprint_id is not None:
+                if sprint and sprint["project_id"] != task["project_id"]:
+                    raise HTTPException(status_code=400, detail=f"Sprint “{sprint['name']}” is in another project")
+                changes["sprint_id"] = body.sprint_id or None
+            if body.due_date is not None:
+                changes["due_date"] = body.due_date or None
+            if body.add_assignee_ids or body.remove_assignee_ids:
+                ids = [i for i in task_assignees(task) if i not in body.remove_assignee_ids]
+                changes["assignee_ids"] = ids + [i for i in body.add_assignee_ids if i not in ids]
+            if changes:
+                await update_task(org_id, task_id, TaskUpdate(**changes), user)
+            updated.append(task_id)
+        except Exception as e:  # report and go on with the other tasks
+            errors.append({"task_id": task_id, "detail": _error_text(e)})
+    return {"updated": updated, "errors": errors}
+
+@api.post("/orgs/{org_id}/bulk/tasks/delete")
+async def bulk_delete_tasks(org_id: str, body: BulkTaskIds, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    deleted, errors = [], []
+    for task_id in dict.fromkeys(body.task_ids):
+        try:
+            if await db.tasks.find_one({"task_id": task_id, "org_id": org_id}, {"_id": 1}):  # may be gone with its parent
+                await delete_task(org_id, task_id, user)
+            deleted.append(task_id)
+        except Exception as e:
+            errors.append({"task_id": task_id, "detail": _error_text(e)})
+    return {"deleted": deleted, "errors": errors}
 
 @api.patch("/orgs/{org_id}/tasks/{task_id}")
 async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user)):
@@ -1383,12 +1459,21 @@ async def delete_template(org_id: str, template_id: str, user: dict = Depends(ge
 # Notifications (in-app)
 # ----------------------
 @api.get("/orgs/{org_id}/notifications")
-async def list_notifications(org_id: str, user: dict = Depends(get_current_user)):
+async def list_notifications(org_id: str, kind: Literal["all", "unread", "mention", "assigned", "deadline"] = "all",
+                             before: Optional[str] = None, limit: int = 40, user: dict = Depends(get_current_user)):
+    """The user's notifications, newest first. Page with `before` = the last created_at."""
     await ensure_member(org_id, user["user_id"])
     q = {"org_id": org_id, "user_id": user["user_id"]}
-    items = await db.notifications.find(q, {"_id": 0}).sort("created_at", -1).to_list(40)
     unread = await db.notifications.count_documents({**q, "read": False})
-    return {"items": items, "unread": unread}
+    if kind == "unread":
+        q["read"] = False
+    elif kind != "all":
+        q["kind"] = kind
+    if before:
+        q["created_at"] = {"$lt": before}
+    limit = max(1, min(limit, 100))
+    items = await db.notifications.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    return {"items": items, "unread": unread, "next_before": items[-1]["created_at"] if len(items) == limit else None}
 
 @api.post("/orgs/{org_id}/notifications/read")
 async def read_notifications(org_id: str, body: NotificationsRead, user: dict = Depends(get_current_user)):
@@ -1843,7 +1928,8 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     # author of the comment replied to are told.
     await db.tasks.update_one({"task_id": task_id}, {"$addToSet": {"watcher_ids": user["user_id"]}})
     extra = [u for u in mentioned_users if u in members] + ([parent["author_id"]] if parent else [])
-    await notify(org_id, task, user["user_id"], {"action": "replied" if parent else "commented", "text": body.body[:140]}, tuple(extra))
+    await notify(org_id, task, user["user_id"], {"action": "replied" if parent else "commented", "text": body.body[:140],
+                                                 "mentions": [u for u in mentioned_users if u in members]}, tuple(extra))
     if body.assignee_id and body.assignee_id != user["user_id"]:
         await notify(org_id, {"task_id": task_id, "title": task["title"]}, user["user_id"],
                      {"action": "comment_assigned", "text": body.body[:140]}, (body.assignee_id,))
@@ -2300,6 +2386,42 @@ async def _spawn_recurring():
         )
 
 
+async def _send_due_reminders():
+    """In-app reminders for open tasks due today or tomorrow, and on the first day past due.
+    Sent to the assignees (or the creator when there are none), once per task, day and kind."""
+    today = local_today()
+    days = {today.isoformat(): ("due_soon", "today"), (today + timedelta(days=1)).isoformat(): ("due_soon", "tomorrow"),
+            (today - timedelta(days=1)).isoformat(): ("overdue", None)}
+    async for t in db.tasks.find({"due_date": {"$in": list(days)}, "status_category": {"$ne": "done"}}, {"_id": 0}):
+        if is_done(t):
+            continue
+        action, when = days[t["due_date"]]
+        for uid in task_assignees(t) or [t.get("created_by")]:
+            if not uid:
+                continue
+            key = f"{t['task_id']}:{uid}:{action}:{today.isoformat()}"
+            if await db.notifications.find_one({"reminder_key": key}, {"_id": 1}):
+                continue
+            await db.notifications.insert_one({
+                "notification_id": new_id("ntf"), "org_id": t["org_id"], "user_id": uid, "actor_id": None,
+                "task_id": t["task_id"], "task_title": t.get("title"), "kind": "deadline", "reminder_key": key,
+                "activity": {"action": action, "when": when, "due": t["due_date"]},
+                "read": False, "created_at": now_utc().isoformat(),
+            })
+
+@app.post("/api/cron/due-reminders")
+async def cron_due_reminders(request: Request):
+    auth = request.headers.get("Authorization", "")
+    secret = os.environ.get("WEBHOOK_CRON_SECRET", "")
+    if not secret or not auth.startswith("Bearer ") or auth[7:] != secret:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    run_id = request.headers.get("X-Webhook-Id") or f"local-{now_utc().timestamp()}"
+    if await db.cron_runs.find_one({"run_id": run_id}):
+        return {"ok": True, "duplicate": True}
+    await db.cron_runs.insert_one({"run_id": run_id, "at": now_utc().isoformat(), "name": "due-reminders"})
+    await _send_due_reminders()  # quick: a few queries, done before replying
+    return {"ok": True}
+
 @app.post("/api/cron/spawn-recurring")
 async def cron_spawn_recurring(request: Request):
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
@@ -2335,6 +2457,8 @@ async def startup():
     await db.invites.create_index("invite_id", unique=True)
     await db.invites.create_index("expires_at", expireAfterSeconds=0)  # TTL: Mongo deletes expired invites
     await db.task_activity.create_index([("org_id", 1), ("created_at", -1)])
+    await db.notifications.create_index([("org_id", 1), ("user_id", 1), ("created_at", -1)])
+    await db.notifications.create_index("reminder_key", sparse=True)
     async for t in db.tasks.find({"task_id": {"$in": await db.task_activity.distinct("task_id", {"project_id": {"$exists": False}})}},
                                  {"_id": 0, "task_id": 1, "project_id": 1, "title": 1}):
         await db.task_activity.update_many({"task_id": t["task_id"], "project_id": {"$exists": False}},

@@ -11,7 +11,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Gear, UserCircle, List, X,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
@@ -21,6 +21,7 @@ import OrgSettingsDialog from "@/components/OrgSettingsDialog";
 
 const NAV = [
   { to: "/my-work", label: "My Work", icon: Target, roles: ["owner", "admin", "manager", "member"] },
+  { to: "/inbox", label: "Inbox", icon: Tray },
   { to: "/dashboard", label: "Dashboard", icon: House },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderOpen },

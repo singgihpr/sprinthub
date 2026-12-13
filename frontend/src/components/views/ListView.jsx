@@ -8,6 +8,8 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/component
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
 import QuickAdd from "@/components/QuickAdd";
+import BulkBar from "@/components/BulkBar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
 
@@ -18,12 +20,19 @@ const PRIO = {
   low: "bg-slate-50 text-slate-500",
 };
 
-export default function ListView({ tasks, allTasks = tasks, projects, members, onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const [collapsed, setCollapsed] = useState({});
+  const [picked, setPicked] = useState(() => new Set()); // tasks ticked for bulk edit
+  const selected = tasks.filter((t) => picked.has(t.task_id)); // only what is still shown
+  const toggle = (ids, on) => setPicked((prev) => {
+    const next = new Set(prev);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    return next;
+  });
   const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
   const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
   const statuses = unionStatuses(projects);
@@ -47,6 +56,10 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
         <td className="px-4 py-3 font-medium text-slate-900">
+          {canEdit && (
+            <Checkbox checked={picked.has(t.task_id)} onCheckedChange={(v) => toggle([t.task_id], v === true)}
+              className="mr-3 align-middle" aria-label={`Select ${t.title}`} data-testid={`select-task-${t.task_id}`} />
+          )}
           <button type="button" onClick={() => onEdit(t)} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${t.task_id}`}>
             {t.title}
           </button>
@@ -132,6 +145,12 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
               {st && (
                 <tr className="border-t border-slate-200 bg-slate-50/80" data-testid={`status-section-${st}`}>
                   <td colSpan={colCount} className="px-4 py-2">
+                    {canEdit && (() => {
+                      const ids = rows.filter((t) => t.status === st).map((t) => t.task_id);
+                      const all = ids.every((id) => picked.has(id));
+                      return <Checkbox checked={all ? true : ids.some((id) => picked.has(id)) ? "indeterminate" : false}
+                        onCheckedChange={() => toggle(ids, !all)} className="mr-3 align-middle" aria-label="Select all in this status" data-testid={`select-section-${st}`} />;
+                    })()}
                     <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-700">
                       <span className="h-2 w-2 rounded-full" style={{ background: statusByKey[st]?.color || "#94A3B8" }} />
                       {statusByKey[st]?.label || st}
@@ -164,6 +183,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
         ) : (
           <TaskTable rows={tasks} />
         )}
+        {selected.length > 0 && <BulkBar tasks={selected} projects={projects} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
       </div>
     );
   }
@@ -222,6 +242,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
           </Collapsible>
         );
       })}
+      {selected.length > 0 && <BulkBar tasks={selected} projects={projects} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
     </div>
   );
 }

@@ -132,7 +132,7 @@ Open `80` and `443` (Caddy needs `80` for the certificate challenge and the HTTP
 
 ## 8. Cron jobs
 
-Two jobs need a scheduler: `spawn-recurring` creates the next occurrence of repeating tasks (daily, weekly, monthly), and `weekly-digest` emails the overdue summary. Both need `WEBHOOK_CRON_SECRET` in `.env` (`openssl rand -hex 32`). `ops/run-cron.sh <job>` reads the secret from `.env` and calls the endpoint; the `X-Webhook-Id` it sends is the job name plus the WIB date, so a second run the same day does nothing.
+Three jobs need a scheduler: `spawn-recurring` creates the next occurrence of repeating tasks (daily, weekly, monthly), `weekly-digest` emails the overdue summary, and `due-reminders` sends in-app deadline reminders (Inbox → Deadlines). Both need `WEBHOOK_CRON_SECRET` in `.env` (`openssl rand -hex 32`). `ops/run-cron.sh <job>` reads the secret from `.env` and calls the endpoint; the `X-Webhook-Id` it sends is the job name plus the WIB date, so a second run the same day does nothing.
 
 Install once on the server:
 
@@ -142,6 +142,8 @@ cat > /etc/cron.d/sprinthub-cron <<'CRON'
 5 17 * * * root /opt/sprinthub/ops/run-cron.sh spawn-recurring >> /var/log/sprinthub-cron.log 2>&1
 # Monday 08:00 WIB = Monday 01:00 UTC: weekly digest email
 0 1 * * 1 root /opt/sprinthub/ops/run-cron.sh weekly-digest >> /var/log/sprinthub-cron.log 2>&1
+# 07:00 WIB = 00:00 UTC: in-app reminders for tasks due today/tomorrow or overdue since yesterday
+0 0 * * * root /opt/sprinthub/ops/run-cron.sh due-reminders >> /var/log/sprinthub-cron.log 2>&1
 CRON
 ```
 

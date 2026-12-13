@@ -9,7 +9,7 @@ import { describeActivity } from "@/lib/tasks";
 
 const POLL_MS = 60000;
 
-function timeAgo(iso) {
+export function timeAgo(iso) {
   const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
@@ -35,7 +35,8 @@ export default function NotificationBell() {
   useEffect(() => {
     load();
     const id = setInterval(load, POLL_MS);
-    return () => clearInterval(id);
+    window.addEventListener("notifications-changed", load); // the Inbox marked some as read
+    return () => { clearInterval(id); window.removeEventListener("notifications-changed", load); };
   }, [load]);
 
   useEffect(() => {
@@ -83,7 +84,7 @@ export default function NotificationBell() {
                   {!n.read && <span className="mt-1.5 h-2 w-2 rounded-full bg-indigo-600 shrink-0" aria-label="Unread" />}
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-slate-700">
-                      <span className="font-medium text-slate-900">{actor?.name || actor?.email || "Someone"}</span>{" "}
+                      {n.actor_id ? <><span className="font-medium text-slate-900">{actor?.name || actor?.email || "Someone"}</span>{" "}</> : "⏰ "}
                       {describeActivity(n.activity, { memberMap: members })}
                     </span>
                     <span className="block text-xs text-slate-500 truncate mt-0.5">{n.task_title} · {timeAgo(n.created_at)}</span>
@@ -93,6 +94,10 @@ export default function NotificationBell() {
             );
           })}
         </ul>
+        <button type="button" onClick={() => { setOpen(false); navigate("/inbox"); }}
+          className="block w-full border-t border-slate-100 px-4 py-2.5 text-center text-xs font-medium text-indigo-600 hover:bg-slate-50" data-testid="notifications-view-all">
+          View all in Inbox
+        </button>
       </PopoverContent>
     </Popover>
   );
