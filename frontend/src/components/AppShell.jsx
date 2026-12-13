@@ -27,7 +27,7 @@ const NAV = [
   { to: "/team", label: "Team Activity", icon: Pulse, roles: ["owner", "admin", "manager"] },
   { to: "/activity", label: "Activity Log", icon: ClockCounterClockwise, roles: ["owner", "admin", "manager"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "admin", "manager", "member"] },
-  { to: "/analytics", label: "Analytics", icon: ChartBar },
+  { to: "/analytics", label: "Analytics", icon: ChartBar, roles: ["owner", "admin", "manager", "member"] },
 ];
 
 export default function AppShell() {
