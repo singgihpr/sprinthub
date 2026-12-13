@@ -42,10 +42,10 @@ export default function BulkBar({ tasks, projects, members, sprints, onClear, re
     if (window.confirm(`Delete ${ids.length} task${ids.length > 1 ? "s" : ""} and their subtasks?`)) run("/delete", {}, "Deleted");
   };
 
-  const pick = "h-9 w-36 bg-white";
+  const pick = "h-9 w-36 bg-card";
   return (
     <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 w-[min(96vw,980px)]" data-testid="bulk-bar">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xl">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-card px-4 py-3 shadow-2xl">
         <span className="text-sm font-medium text-slate-900 mr-1" data-testid="bulk-count">{ids.length} selected</span>
         <Combobox value="" placeholder="Status…" disabled={busy} className={pick} data-testid="bulk-status"
           options={unionStatuses(inProjects).map((s) => ({ value: s.key, label: s.label }))} onValueChange={(v) => v && update({ status: v })} />

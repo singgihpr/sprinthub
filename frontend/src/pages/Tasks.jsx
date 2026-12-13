@@ -8,6 +8,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
 import { assigneesOf, unionStatuses } from "@/lib/tasks";
+import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
 import TagPicker from "@/components/TagPicker";
@@ -36,13 +37,15 @@ export default function Tasks() {
   const { currentOrg } = useOrg();
   const { user } = useAuth();
   const canEdit = currentOrg?.role !== "guest";
-  const [view, setView] = useState("list");
   const { tasks, projects, members, sprints, load } = useTaskData();
   const [tagFilter, setTagFilter] = useState([]);
   const [tagMode, setTagMode] = useState("any"); // task has any / all of the chosen tags
   const [query, setQuery] = useState("");
   // Links from search (Ctrl+K) can set a filter: ?project=, ?sprint=, ?assignee=, ?new=1.
   const [searchParams, setSearchParams] = useSearchParams();
+  const [view, setView] = useState(() => (VIEWS.some((v) => v.key === searchParams.get("view")) ? searchParams.get("view") : "list"));
+  // A link with filters wins over the default saved view.
+  const linkedFilters = useRef(["project", "sprint", "assignee", "view"].some((k) => searchParams.get(k))).current;
   const [assignee, setAssignee] = useState(() => searchParams.get("assignee") || localStorage.getItem("task_assignee_filter") || "all");
   const [projectFilter, setProjectFilter] = useState(() => searchParams.get("project") || "all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -64,13 +67,14 @@ export default function Tasks() {
   useEffect(() => { localStorage.setItem("task_assignee_filter", assignee); }, [assignee]);
   // Apply filter links again when search opens this page while it is already open.
   useEffect(() => {
-    const p = searchParams.get("project"), s = searchParams.get("sprint"), a = searchParams.get("assignee");
+    const p = searchParams.get("project"), s = searchParams.get("sprint"), a = searchParams.get("assignee"), v = searchParams.get("view");
+    if (VIEWS.some((x) => x.key === v)) setView(v);
     if (p) setProjectFilter(p);
     if (s) setSprintFilter(s);
     if (a) setAssignee(a);
     if (searchParams.get("new") === "1" && canEdit) setDialog({ open: true, task: null });
-    if (p || s || a || searchParams.get("new")) {
-      setSearchParams((q) => { ["project", "sprint", "assignee", "new"].forEach((k) => q.delete(k)); return q; }, { replace: true });
+    if (p || s || a || v || searchParams.get("new")) {
+      setSearchParams((q) => { ["project", "sprint", "assignee", "view", "new"].forEach((k) => q.delete(k)); return q; }, { replace: true });
     }
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem("task_group_by", groupBy); }, [groupBy]);
@@ -107,6 +111,12 @@ export default function Tasks() {
   };
   const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load, newTask: canEdit ? newTask : null };
   const listProps = { ...props, groupBy, statusFilter, tagFilter };
+  const viewState = { view, groupBy, projectFilter, statusFilter, sprintFilter, assignee, tagFilter, tagMode, query };
+  const applyView = (st) => {
+    setView(st.view || "list"); setGroupBy(st.groupBy || "none");
+    setProjectFilter(st.projectFilter || "all"); setStatusFilter(st.statusFilter || "all"); setSprintFilter(st.sprintFilter || "all");
+    setAssignee(st.assignee || "all"); setTagFilter(st.tagFilter || []); setTagMode(st.tagMode || "any"); setQuery(st.query || "");
+  };
 
   const projectOptions = [{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
   const statusOptions = [{ value: "all", label: "All statuses" }, ...statusList.map((s) => ({ value: s.key, label: s.label }))];
@@ -138,8 +148,10 @@ export default function Tasks() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 justify-between">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+        <SavedViews state={viewState} apply={applyView} skipDefault={linkedFilters} />
         <Tabs value={view} onValueChange={setView} className="max-w-full overflow-x-auto">
-          <TabsList className="bg-white border border-slate-200 h-10 p-1">
+          <TabsList className="bg-card border border-slate-200 h-10 p-1">
             {VIEWS.map((v) => (
               <TabsTrigger key={v.key} value={v.key} data-testid={`view-${v.key}`} className="gap-2 data-[state=active]:bg-indigo-600 data-[state=active]:text-white">
                 <v.icon size={15} weight="duotone" />
@@ -148,29 +160,30 @@ export default function Tasks() {
             ))}
           </TabsList>
         </Tabs>
+        </div>
         <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
           {view === "list" && (
             <Combobox value={groupBy} onValueChange={setGroupBy} options={GROUP_OPTIONS}
               icon={<Stack size={14} className="mr-1 text-slate-400 shrink-0" />}
-              className="h-10 w-full sm:w-44 bg-white" data-testid="group-by" />
+              className="h-10 w-full sm:w-44 bg-card" data-testid="group-by" />
           )}
           <Combobox value={projectFilter} onValueChange={setProjectFilter} options={projectOptions}
             icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-full sm:w-48 bg-white" data-testid="project-filter" />
+            className="h-10 w-full sm:w-48 bg-card" data-testid="project-filter" />
           <Combobox value={statusFilter} onValueChange={setStatusFilter} options={statusOptions}
             icon={<CircleDashed size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-full sm:w-44 bg-white" data-testid="status-filter" />
+            className="h-10 w-full sm:w-44 bg-card" data-testid="status-filter" />
           <Combobox value={sprintFilter} onValueChange={setSprintFilter} options={sprintOptions}
             icon={<Rocket size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-full sm:w-48 bg-white" data-testid="sprint-filter" />
+            className="h-10 w-full sm:w-48 bg-card" data-testid="sprint-filter" />
           {allTags.length > 0 && (
             <div className="w-full sm:w-auto sm:min-w-40 sm:max-w-72">
               <TagPicker value={tagFilter} onChange={setTagFilter} allTags={allTags} creatable={false}
-                placeholder="All tags" className="min-h-10 bg-white" data-testid="tag-filter" />
+                placeholder="All tags" className="min-h-10 bg-card" data-testid="tag-filter" />
             </div>
           )}
           {tagFilter.length > 1 && (
-            <div className="flex h-10 rounded-md border border-slate-200 bg-white p-1 text-xs" role="group" aria-label="Tag match" data-testid="tag-mode">
+            <div className="flex h-10 rounded-md border border-slate-200 bg-card p-1 text-xs" role="group" aria-label="Tag match" data-testid="tag-mode">
               {[["any", "Any tag"], ["all", "All tags"]].map(([m, label]) => (
                 <button key={m} type="button" aria-pressed={tagMode === m} onClick={() => setTagMode(m)} data-testid={`tag-mode-${m}`}
                   className={`px-2.5 rounded ${tagMode === m ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>
@@ -179,7 +192,7 @@ export default function Tasks() {
           )}
           <Combobox value={assignee} onValueChange={setAssignee} options={assigneeOptions}
             icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />}
-            className="h-10 w-full sm:w-52 bg-white" data-testid="assignee-filter" />
+            className="h-10 w-full sm:w-52 bg-card" data-testid="assignee-filter" />
           <div className="relative w-full sm:w-auto">
             <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks…" className="pl-9 h-10 w-full sm:w-64" data-testid="task-search" />

@@ -89,7 +89,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           </td>
         )}
         <td className="px-4 py-3">
-          <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-white">
+          <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-card">
             <span className="h-2 w-2 rounded-full" style={{ background: statusMeta(t, projectMap).color }} />
             {statusMeta(t, projectMap).label}
           </Badge>
@@ -109,7 +109,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         </td>
         <td className="px-4 py-3 text-slate-600 text-xs hidden md:table-cell">{t.due_date || "—"}</td>
         <td className="px-4 py-3 text-slate-600 text-xs font-mono hidden lg:table-cell">{Math.floor(logged / 60)}h {logged % 60}m</td>
-        <td className="px-2 sm:px-4 py-3 sticky right-0 bg-white group-hover:bg-slate-50">
+        <td className="px-2 sm:px-4 py-3 sticky right-0 bg-card group-hover:bg-slate-50">
           <div className="flex items-center justify-end gap-1">
             {canEdit && <IconAction label="Start timer" className="hover:bg-orange-50 hover:text-orange-600" onClick={() => startTimer(t)} data-testid={`start-timer-${t.task_id}`}><Play size={14} weight="fill" /></IconAction>}
             <IconAction label={canEdit ? "Edit task" : "View task"} onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}>{canEdit ? <PencilSimple size={14} /> : <Eye size={14} />}</IconAction>
@@ -177,7 +177,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
 
   if (groupBy === "none") {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+      <div className="bg-card border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         {tasks.length === 0 ? (
           <div className="text-center py-12 text-slate-500">No tasks. Create one to get started.</div>
         ) : (
@@ -213,7 +213,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
 
   if (tasks.length === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-12 text-center text-slate-500 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+      <div className="bg-card border border-slate-200 rounded-lg p-12 text-center text-slate-500 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         No tasks. Create one to get started.
       </div>
     );
@@ -225,7 +225,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         const isOpen = !collapsed[id];
         return (
           <Collapsible key={id} open={isOpen} onOpenChange={(o) => setCollapsed((c) => ({ ...c, [id]: !o }))}>
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="bg-card border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
               <CollapsibleTrigger asChild>
                 <button className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors" data-testid={project ? `project-group-${id}` : `group-${id}`}>
                   <CaretDown size={16} className={`text-slate-400 transition-transform ${isOpen ? "" : "-rotate-90"}`} />

@@ -13,14 +13,14 @@ export function AvatarStack({ ids, memberMap, max = 3, size = "h-6 w-6" }) {
       {shown.map((id) => {
         const m = memberMap[id];
         return (
-          <Avatar key={id} className={cn(size, "ring-2 ring-white")} title={m?.name || m?.email}>
+          <Avatar key={id} className={cn(size, "ring-2 ring-card")} title={m?.name || m?.email}>
             <AvatarImage src={m?.picture} />
             <AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{initials(m)}</AvatarFallback>
           </Avatar>
         );
       })}
       {ids.length > max && (
-        <span className={cn(size, "rounded-full bg-slate-200 text-slate-700 text-[10px] font-medium ring-2 ring-white inline-flex items-center justify-center")}>
+        <span className={cn(size, "rounded-full bg-slate-200 text-slate-700 text-[10px] font-medium ring-2 ring-card inline-flex items-center justify-center")}>
           +{ids.length - max}
         </span>
       )}

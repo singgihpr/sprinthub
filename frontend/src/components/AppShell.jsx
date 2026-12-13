@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useOrg } from "@/context/OrgContext";
@@ -11,13 +12,29 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
 import NotificationBell from "@/components/NotificationBell";
 import CommandPalette from "@/components/CommandPalette";
 import OrgSettingsDialog from "@/components/OrgSettingsDialog";
+
+// Shortcuts shown by "?"; the keys are handled below and in TaskDetailPanel.
+const SHORTCUTS = [
+  ["⌘ K / Ctrl K", "Search"],
+  ["C", "New task"],
+  ["G then M", "Go to My Work"],
+  ["G then I", "Go to Inbox"],
+  ["G then D", "Go to Dashboard"],
+  ["G then T", "Go to Tasks (List)"],
+  ["G then B", "Go to Tasks (Board)"],
+  ["J / K", "Next / previous task in the task panel"],
+  ["E", "Edit the title in the task panel"],
+  ["Esc", "Close"],
+  ["?", "Show these shortcuts"],
+];
+const GO = { m: "/my-work", i: "/inbox", d: "/dashboard", t: "/tasks?view=list", b: "/tasks?view=board" };
 
 const NAV = [
   { to: "/my-work", label: "My Work", icon: Target, roles: ["owner", "admin", "manager", "member"] },
@@ -43,13 +60,26 @@ export default function AppShell() {
   const [newOrgName, setNewOrgName] = useState("");
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on small screens
   const [searchOpen, setSearchOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const { theme, setTheme } = useTheme();
+  const gPressed = useRef(0);
+  const role = currentOrg?.role;
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); return; }
+      const el = e.target;
+      if (e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (Date.now() - gPressed.current < 1500 && GO[k]) {
+        gPressed.current = 0;
+        if (k !== "m" || role !== "guest") nav(GO[k]);
+      } else if (k === "g") gPressed.current = Date.now();
+      else if (e.key === "?") setKeysOpen(true);
+      else if (k === "c" && role && role !== "guest" && !document.querySelector('[role="dialog"]')) nav("/tasks?new=1");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [nav, role]);
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
   const handleLogout = async () => { await logout(); nav("/login"); };
@@ -58,8 +88,8 @@ export default function AppShell() {
   return (
     <div className="min-h-screen flex bg-slate-50">
       {/* Sidebar: fixed drawer below md, static column from md up */}
-      {navOpen && <div className="fixed inset-0 z-30 bg-slate-900/30 md:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
-      <aside className={`w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:static md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      {navOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
+      <aside className={`w-64 bg-card border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:static md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="p-4 border-b border-slate-200 flex items-center gap-1">
           <div className="flex-1 min-w-0">
           <DropdownMenu open={orgMenuOpen} onOpenChange={setOrgMenuOpen}>
@@ -144,6 +174,18 @@ export default function AppShell() {
               <DropdownMenuItem onClick={() => nav("/profile")} data-testid="profile-menu">
                 <UserCircle size={16} className="mr-2" /> Profile
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setKeysOpen(true)} data-testid="shortcuts-menu">
+                <Keyboard size={16} className="mr-2" /> Keyboard shortcuts
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-xs font-normal text-slate-500">Theme</DropdownMenuLabel>
+              {[["light", "Light", Sun], ["dark", "Dark", Moon], ["system", "System", Desktop]].map(([key, label, Icon]) => (
+                <DropdownMenuItem key={key} onSelect={(e) => { e.preventDefault(); setTheme(key); }} data-testid={`theme-${key}`}>
+                  <Icon size={16} className="mr-2" /> {label}
+                  {theme === key && <span className="ml-auto text-indigo-600">✓</span>}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleLogout} data-testid="logout-btn">
                 <SignOut size={16} className="mr-2" /> Sign out
               </DropdownMenuItem>
@@ -154,12 +196,12 @@ export default function AppShell() {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200 flex items-center justify-between md:justify-end gap-3 px-4 md:px-6 sticky top-0 z-10">
+        <header className="h-16 bg-card/80 backdrop-blur-xl border-b border-slate-200 flex items-center justify-between md:justify-end gap-3 px-4 md:px-6 sticky top-0 z-10">
           <Button variant="ghost" size="sm" className="h-9 w-9 p-0 md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu" data-testid="mobile-menu-btn">
             <List size={20} />
           </Button>
           <button type="button" onClick={() => setSearchOpen(true)} data-testid="search-btn"
-            className="flex items-center gap-2 h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 md:mr-auto md:w-72">
+            className="flex items-center gap-2 h-9 rounded-md border border-slate-200 bg-card px-3 text-sm text-slate-500 hover:border-slate-300 md:mr-auto md:w-72">
             <MagnifyingGlass size={16} />
             <span className="hidden sm:inline flex-1 text-left">Search…</span>
             <kbd className="hidden sm:inline text-[10px] font-mono rounded border border-slate-200 px-1.5 py-0.5 text-slate-400">{isMac ? "⌘K" : "Ctrl K"}</kbd>
@@ -190,6 +232,20 @@ export default function AppShell() {
 
       <OrgSettingsDialog open={orgSettingsOpen} onOpenChange={setOrgSettingsOpen} />
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
+      <Dialog open={keysOpen} onOpenChange={setKeysOpen}>
+        <DialogContent className="sm:max-w-md" data-testid="shortcuts-dialog">
+          <DialogHeader><DialogTitle>Keyboard shortcuts</DialogTitle></DialogHeader>
+          <dl className="divide-y divide-slate-100 text-sm">
+            {SHORTCUTS.map(([keys, what]) => (
+              <div key={keys} className="flex items-center justify-between py-2">
+                <dt className="text-slate-600">{what}</dt>
+                <dd><kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-xs text-slate-700">{keys}</kbd></dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-slate-500">Shortcuts are off while you type in a field.</p>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

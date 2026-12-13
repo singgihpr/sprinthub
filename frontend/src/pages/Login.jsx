@@ -42,7 +42,7 @@ export default function Login() {
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50">
       {/* Left brand panel */}
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-indigo-600 via-indigo-700 to-slate-900 text-white relative overflow-hidden">
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-[#4f46e5] via-[#4338ca] to-[#0f172a] text-white relative overflow-hidden">
         <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 20% 20%, white 1px, transparent 1px), radial-gradient(circle at 80% 60%, white 1px, transparent 1px)", backgroundSize: "48px 48px" }} />
         <div className="relative">
           <div className="flex items-center gap-3">
@@ -55,7 +55,7 @@ export default function Login() {
             <h1 className="font-display text-5xl font-semibold tracking-tight leading-tight">
               Ship sprints.<br />Track time.<br />See progress.
             </h1>
-            <p className="mt-6 text-lg text-indigo-100/90 max-w-md leading-relaxed">
+            <p className="mt-6 text-lg text-white/85 max-w-md leading-relaxed">
               A calm, opinionated workspace for sprint backlogs, routine tasks, and time-honest productivity.
             </p>
           </div>
@@ -65,14 +65,14 @@ export default function Login() {
               { icon: Timer, label: "Time Tracking" },
               { icon: ChartLine, label: "Real Insights" },
             ].map((f, i) => (
-              <div key={i} className="p-4 rounded-lg bg-white/5 border border-white/10 backdrop-blur-sm">
-                <f.icon size={22} weight="duotone" className="text-indigo-200 mb-3" />
+              <div key={i} className="p-4 rounded-lg bg-card/5 border border-white/10 backdrop-blur-sm">
+                <f.icon size={22} weight="duotone" className="text-white/75 mb-3" />
                 <div className="text-sm font-medium">{f.label}</div>
               </div>
             ))}
           </div>
         </div>
-        <div className="relative text-xs text-indigo-200/70">
+        <div className="relative text-xs text-white/60">
           © 2026 SprintHub — Focused work, delivered.
         </div>
       </div>

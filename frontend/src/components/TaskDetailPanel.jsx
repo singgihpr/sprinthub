@@ -92,6 +92,24 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
 
   useEffect(() => { loadEntries(); loadActivity(); setShowAllActivity(false); }, [loadEntries, loadActivity]);
 
+  // Keyboard: J / K open the next / previous task of the list, E edits the title.
+  useEffect(() => {
+    const onKey = (e) => {
+      const el = e.target;
+      if (!t || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      const i = navList.findIndex((x) => x.task_id === t.task_id);
+      const k = e.key.toLowerCase();
+      if (k === "j" && i >= 0 && i < navList.length - 1) onOpenTask?.(navList[i + 1]);
+      else if (k === "k" && i > 0) onOpenTask?.(navList[i - 1]);
+      else if (k === "e") {
+        const title = document.querySelector('[data-testid="detail-title"]');
+        if (title && !title.readOnly) { e.preventDefault(); title.focus(); title.select(); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [t, navList, onOpenTask]);
+
   if (!t) return null;
 
   const base = `/orgs/${currentOrg.org_id}/tasks/${t.task_id}`;

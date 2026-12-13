@@ -109,7 +109,7 @@ export default function Timesheet() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={mode} onValueChange={setMode}>
-          <TabsList className="bg-white border border-slate-200 h-10 p-1">
+          <TabsList className="bg-card border border-slate-200 h-10 p-1">
             <TabsTrigger value="week" data-testid="timesheet-week" className="data-[state=active]:bg-indigo-600 data-[state=active]:text-white">Week</TabsTrigger>
             <TabsTrigger value="month" data-testid="timesheet-month" className="data-[state=active]:bg-indigo-600 data-[state=active]:text-white">Month</TabsTrigger>
           </TabsList>
@@ -123,15 +123,15 @@ export default function Timesheet() {
         {!isMember && (
           <Combobox value={who} onValueChange={setWho} data-testid="timesheet-user-filter"
             options={[{ value: "all", label: "Everyone" }, ...members.map((m) => ({ value: m.user_id, label: personName(m) }))]}
-            icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-48 bg-white" />
+            icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-48 bg-card" />
         )}
         <Combobox value={projectId} onValueChange={setProjectId} data-testid="timesheet-project-filter"
           options={[{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))]}
-          icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-48 bg-white" />
+          icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-48 bg-card" />
       </div>
 
       {err ? <p className="text-sm text-red-600">{err}</p> : (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+        <div className="bg-card border border-slate-200 rounded-lg overflow-x-auto shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
           <table className="w-full text-sm" data-testid="timesheet-table">
             <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
               <tr>

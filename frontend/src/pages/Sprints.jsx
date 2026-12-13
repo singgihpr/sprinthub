@@ -108,10 +108,10 @@ export default function Sprints() {
         <FunnelSimple size={16} className="text-slate-400" />
         <Combobox value={filterProject} onValueChange={setFilterProject} placeholder="Project"
           options={[{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))]}
-          className="w-56 bg-white" data-testid="sprint-filter-project" />
+          className="w-56 bg-card" data-testid="sprint-filter-project" />
         <Combobox value={filterStatus} onValueChange={setFilterStatus} placeholder="Status"
           options={[{ value: "all", label: "All statuses" }, ...SPRINT_STATUSES.map((s) => ({ value: s.v, label: s.l }))]}
-          className="w-44 bg-white" data-testid="sprint-filter-status" />
+          className="w-44 bg-card" data-testid="sprint-filter-status" />
         {(filterProject !== "all" || filterStatus !== "all") && (
           <Button variant="ghost" size="sm" onClick={() => { setFilterProject("all"); setFilterStatus("all"); }} data-testid="sprint-filter-clear">
             Clear
@@ -165,7 +165,7 @@ export default function Sprints() {
                 <div className="mt-3">
                   <Combobox value={s.status} onValueChange={(v) => changeStatus(s.sprint_id, v)} placeholder="Status"
                     options={SPRINT_STATUSES.map((opt) => ({ value: opt.v, label: opt.l }))}
-                    className="w-40 h-8 text-xs bg-white" data-testid={`sprint-status-select-${s.sprint_id}`} />
+                    className="w-40 h-8 text-xs bg-card" data-testid={`sprint-status-select-${s.sprint_id}`} />
                 </div>
               )}
               {s.goal && <p className="text-sm text-slate-600 mt-4">{s.goal}</p>}

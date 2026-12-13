@@ -80,7 +80,7 @@ function Composer({ members, onSubmit, placeholder, submitLabel = "Comment", wit
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(e); if (e.key === "Escape") onCancel?.(); }}
           data-testid={`${testId}-input`} />
         {suggestOpen && suggestions.length > 0 && (
-          <div className="mt-1 border border-slate-200 rounded-md bg-white shadow-sm max-h-40 overflow-auto">
+          <div className="mt-1 border border-slate-200 rounded-md bg-card shadow-sm max-h-40 overflow-auto">
             {suggestions.map((m) => (
               <button key={m.user_id} type="button" onClick={() => pickMention(m)}
                 className="w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 flex items-center gap-2" data-testid={`mention-${m.user_id}`}>
@@ -163,7 +163,7 @@ function Comment({ c, replies = [], ctx }) {
           {reactions.map(([emoji, ids]) => (
             <button key={emoji} type="button" onClick={() => act("react", c.comment_id, { emoji })}
               title={ids.map((id) => memberMap[id]?.name || memberMap[id]?.email).filter(Boolean).join(", ")}
-              className={`h-6 px-1.5 rounded-full border text-xs inline-flex items-center gap-1 ${ids.includes(user?.user_id) ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white"}`}>
+              className={`h-6 px-1.5 rounded-full border text-xs inline-flex items-center gap-1 ${ids.includes(user?.user_id) ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-card"}`}>
               <span>{emoji}</span><span className="text-slate-600">{ids.length}</span>
             </button>
           ))}

@@ -35,7 +35,7 @@ export default function GanttView({ tasks, projects = [], onEdit }) {
   });
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+    <div className="bg-card border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
       <div className="overflow-x-auto">
         <div style={{ minWidth: `${240 + days * 40}px` }}>
           {/* Header */}

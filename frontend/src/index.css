@@ -9,8 +9,6 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #F8FAFC;
-  color: #0F172A;
 }
 
 h1, h2, h3, h4, h5, h6, .font-display {
@@ -49,7 +47,35 @@ h1, h2, h3, h4, h5, h6, .font-display {
     --chart-5: 262 83% 58%;
     --radius: 0.5rem;
   }
+  .dark {
+    color-scheme: dark;
+    --background: 224 50% 6%;
+    --foreground: 210 40% 96%;
+    --card: 222 47% 10%;
+    --card-foreground: 210 40% 96%;
+    --popover: 222 47% 11%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 239 84% 67%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 96%;
+    --destructive: 0 63% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 30% 20%;
+    --input: 217 30% 24%;
+    --ring: 239 84% 67%;
+  }
 }
+
+/* Charts set their colours as SVG attributes; CSS wins over those in dark mode. */
+.dark .recharts-cartesian-grid line { stroke: #273449; }
+.dark .recharts-text { fill: #94a3b8; }
+.dark .recharts-default-tooltip { background: #111a2e !important; border-color: #273449 !important; color: #e2e8f0; }
+.dark ::-webkit-scrollbar-thumb { background: #334155; }
 
 @layer base {
   * { @apply border-border; }

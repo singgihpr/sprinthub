@@ -104,7 +104,7 @@ export default function Members() {
                   {canManage && (myRole === "owner" || m.role !== "owner") ? (
                     <Combobox value={m.role} onValueChange={(v) => changeRole(m, v)}
                       options={ROLES.filter((r) => myRole === "owner" || r.value !== "owner").map((r) => ({ value: r.value, label: r.label }))}
-                      className="h-9 w-44 bg-white inline-flex" data-testid={`member-role-${m.user_id}`} />
+                      className="h-9 w-44 bg-card inline-flex" data-testid={`member-role-${m.user_id}`} />
                   ) : (
                     <Badge variant="secondary">{ROLE_LABEL[m.role] || m.role}</Badge>
                   )}

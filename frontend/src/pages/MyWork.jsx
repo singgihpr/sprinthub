@@ -75,7 +75,7 @@ export default function MyWork() {
       </div>
 
       {comments.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="mywork-comments">
+        <section className="bg-card border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="mywork-comments">
           <h2 className="px-4 py-3 border-b border-slate-100 text-sm font-semibold text-slate-900 flex items-center gap-2">
             <ChatCircleText size={16} /> Comments assigned to you <span className="font-normal text-slate-400">{comments.length}</span>
           </h2>
@@ -93,13 +93,13 @@ export default function MyWork() {
       )}
 
       {mine.length === 0 && comments.length === 0 && (
-        <div className="bg-white border border-slate-200 rounded-lg p-12 text-center text-slate-500">
+        <div className="bg-card border border-slate-200 rounded-lg p-12 text-center text-slate-500">
           <CheckCircle size={32} className="mx-auto text-emerald-500 mb-2" /> All clear.
         </div>
       )}
 
       {groups.filter((g) => g.rows.length).map((g) => (
-        <section key={g.key} className="bg-white border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid={`mywork-${g.key}`}>
+        <section key={g.key} className="bg-card border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid={`mywork-${g.key}`}>
           <h2 className={`px-4 py-3 border-b border-slate-100 text-sm font-semibold ${g.tone}`}>
             {g.label} <span className="font-normal text-slate-400">{g.rows.length}</span>
           </h2>

@@ -75,7 +75,7 @@ export default function Projects() {
             { value: "on_hold", label: "On Hold" },
             { value: "archived", label: "Archived" },
           ]}
-          className="w-44 bg-white" data-testid="project-filter-status" />
+          className="w-44 bg-card" data-testid="project-filter-status" />
         {filterStatus !== "all" && (
           <Button variant="ghost" size="sm" onClick={() => setFilterStatus("all")} data-testid="project-filter-clear">
             Clear

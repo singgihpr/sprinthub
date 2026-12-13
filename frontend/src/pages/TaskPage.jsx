@@ -20,7 +20,7 @@ export default function TaskPage() {
     );
   }
   return (
-    <div className="h-full bg-white" data-testid="task-page">
+    <div className="h-full bg-card" data-testid="task-page">
       <TaskDetail
         key={task.task_id} task={task} variant="page"
         allTasks={tasks} projects={projects} members={members} sprints={sprints}

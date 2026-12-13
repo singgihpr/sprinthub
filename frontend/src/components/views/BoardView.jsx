@@ -65,7 +65,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload, ne
                     onDragStart={(e) => onDragStart(e, t)}
                     onClick={() => onEdit(t)}
                     data-testid={`board-card-${t.task_id}`}
-                    className={`bg-white rounded-lg border border-slate-200 p-3 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-transform border-l-4 ${PRIO[t.priority]}`}
+                    className={`bg-card rounded-lg border border-slate-200 p-3 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-transform border-l-4 ${PRIO[t.priority]}`}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{projectMap[t.project_id]?.key || "—"}</span>

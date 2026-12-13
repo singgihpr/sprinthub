@@ -325,6 +325,21 @@ def main():
     r = owner.post(f"{bulk}/delete", json={"task_ids": [b1, b2, b3]}).json()
     assert r["deleted"] == [b1, b2, b3] and not r["errors"], r
 
+    # Saved views: private unless shared; only the owner changes or deletes them.
+    vs = f"{BASE}/orgs/{oid}/views"
+    mine = owner.post(vs, json={"name": "My open", "state": {"view": "board", "assignee": "me", "junk": 1}}).json()
+    assert mine["state"] == {"view": "board", "assignee": "me"}, mine
+    team = owner.post(vs, json={"name": "Team board", "shared": True, "state": {"view": "board"}}).json()
+    seen = [v["view_id"] for v in admin.get(vs).json()]
+    assert team["view_id"] in seen and mine["view_id"] not in seen
+    assert admin.patch(f"{vs}/{team['view_id']}", json={"name": "X"}).status_code == 403
+    assert admin.delete(f"{vs}/{mine['view_id']}").status_code == 404
+    assert guest.post(vs, json={"name": "G", "shared": True}).status_code == 403
+    assert guest.post(vs, json={"name": "G"}).is_success
+    assert owner.patch(f"{vs}/{mine['view_id']}", json={"shared": True}).json()["shared"] is True
+    for v in (mine, team):
+        assert owner.delete(f"{vs}/{v['view_id']}").is_success
+
     # Workspace activity log: who changed what, kept after the task is deleted.
     logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
     admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})

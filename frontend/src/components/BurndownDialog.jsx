@@ -59,7 +59,7 @@ export default function BurndownDialog({ open, onOpenChange, sprint }) {
                 <div className="font-display font-semibold text-xl">{data.series.length}d</div>
               </div>
             </div>
-            <div className="h-80 bg-white p-2">
+            <div className="h-80 bg-card p-2">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={data.series} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />

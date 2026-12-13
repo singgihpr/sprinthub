@@ -65,14 +65,14 @@ export default function ActivityLog() {
       <div className="flex flex-wrap gap-2">
         <Combobox value={who} onValueChange={setWho} data-testid="activity-user-filter"
           options={[{ value: "all", label: "Everyone" }, ...members.map((m) => ({ value: m.user_id, label: personName(m) }))]}
-          icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-52 bg-white" />
+          icon={<User size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-52 bg-card" />
         <Combobox value={projectId} onValueChange={setProjectId} data-testid="activity-project-filter"
           options={[{ value: "all", label: "All projects" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))]}
-          icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-52 bg-white" />
+          icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-full sm:w-52 bg-card" />
       </div>
 
       {err ? <p className="text-sm text-red-600">{err}</p> : (
-        <div className="bg-white border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="activity-log">
+        <div className="bg-card border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="activity-log">
           {days.length === 0 && !loading && <p className="p-8 text-center text-sm text-slate-500">No activity yet.</p>}
           {days.map((d) => (
             <section key={d.label}>

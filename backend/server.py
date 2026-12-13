@@ -1860,6 +1860,72 @@ async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "p
 import re as _re
 MENTION_RE = _re.compile(r"@([\w.+-]+@[\w-]+\.[\w.-]+)")
 
+# ----------------------
+# Saved views of the Tasks page: private to their owner, or shared with the workspace
+# ----------------------
+class SavedViewIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(..., min_length=1, max_length=80)
+    shared: bool = False
+    state: dict = {}  # view, filters and grouping, as the Tasks page keeps them
+
+class SavedViewPatch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: Optional[str] = Field(None, min_length=1, max_length=80)
+    shared: Optional[bool] = None
+    state: Optional[dict] = None
+
+def _clean_view_state(state: dict) -> dict:
+    keys = ("view", "groupBy", "projectFilter", "statusFilter", "sprintFilter", "assignee", "tagFilter", "tagMode", "query")
+    out = {k: state[k] for k in keys if k in state}
+    if len(str(out)) > 4000:
+        raise HTTPException(status_code=400, detail="View is too large")
+    return out
+
+async def _own_view(org_id: str, view_id: str, user: dict) -> dict:
+    v = await db.saved_views.find_one({"view_id": view_id, "org_id": org_id}, {"_id": 0})
+    if not v or (v["owner_id"] != user["user_id"] and not v.get("shared")):
+        raise HTTPException(status_code=404, detail="View not found")
+    if v["owner_id"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only its owner can change this view")
+    return v
+
+@api.get("/orgs/{org_id}/views")
+async def list_views(org_id: str, user: dict = Depends(get_current_user)):
+    await ensure_member(org_id, user["user_id"])
+    q = {"org_id": org_id, "$or": [{"owner_id": user["user_id"]}, {"shared": True}]}
+    return await db.saved_views.find(q, {"_id": 0}).sort("name", 1).to_list(500)
+
+@api.post("/orgs/{org_id}/views")
+async def create_view(org_id: str, body: SavedViewIn, user: dict = Depends(get_current_user)):
+    m = await ensure_member(org_id, user["user_id"])
+    if body.shared and m["role"] == "guest":
+        raise HTTPException(status_code=403, detail="Guests cannot share views")
+    doc = {"view_id": new_id("view"), "org_id": org_id, "owner_id": user["user_id"], "owner_name": user.get("name") or user.get("email"),
+           "name": body.name, "shared": body.shared, "state": _clean_view_state(body.state), "created_at": now_utc().isoformat()}
+    await db.saved_views.insert_one(dict(doc))
+    return doc
+
+@api.patch("/orgs/{org_id}/views/{view_id}")
+async def update_view(org_id: str, view_id: str, body: SavedViewPatch, user: dict = Depends(get_current_user)):
+    m = await ensure_member(org_id, user["user_id"])
+    await _own_view(org_id, view_id, user)
+    changes = body.model_dump(exclude_none=True)
+    if changes.get("shared") and m["role"] == "guest":
+        raise HTTPException(status_code=403, detail="Guests cannot share views")
+    if "state" in changes:
+        changes["state"] = _clean_view_state(changes["state"])
+    if changes:
+        await db.saved_views.update_one({"view_id": view_id}, {"$set": changes})
+    return await db.saved_views.find_one({"view_id": view_id}, {"_id": 0})
+
+@api.delete("/orgs/{org_id}/views/{view_id}")
+async def delete_view(org_id: str, view_id: str, user: dict = Depends(get_current_user)):
+    await ensure_member(org_id, user["user_id"])
+    await _own_view(org_id, view_id, user)
+    await db.saved_views.delete_one({"view_id": view_id})
+    return {"ok": True}
+
 @api.get("/orgs/{org_id}/my-comments")
 async def my_assigned_comments(org_id: str, user: dict = Depends(get_current_user)):
     """Open comments assigned to the current user, with their task, for My Work."""
@@ -2459,6 +2525,7 @@ async def startup():
     await db.task_activity.create_index([("org_id", 1), ("created_at", -1)])
     await db.notifications.create_index([("org_id", 1), ("user_id", 1), ("created_at", -1)])
     await db.notifications.create_index("reminder_key", sparse=True)
+    await db.saved_views.create_index([("org_id", 1), ("owner_id", 1)])
     async for t in db.tasks.find({"task_id": {"$in": await db.task_activity.distinct("task_id", {"project_id": {"$exists": False}})}},
                                  {"_id": 0, "task_id": 1, "project_id": 1, "title": 1}):
         await db.task_activity.update_many({"task_id": t["task_id"], "project_id": {"$exists": False}},

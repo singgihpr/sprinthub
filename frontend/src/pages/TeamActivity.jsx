@@ -177,7 +177,7 @@ export default function TeamActivity() {
                         <div className="text-sm font-medium text-slate-900 truncate">{m.active_timer.task_title}</div>
                       </div>
                       {m.active_timer.project_key && (
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border ${elapsed > 7200 ? "border-red-200 text-red-700" : "border-orange-200 text-orange-700"}`}>{m.active_timer.project_key}</span>
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded bg-card border ${elapsed > 7200 ? "border-red-200 text-red-700" : "border-orange-200 text-orange-700"}`}>{m.active_timer.project_key}</span>
                       )}
                       <div className={`font-mono text-lg tabular-nums ${elapsed > 7200 ? "text-red-700" : "text-orange-700"}`}>{fmtElapsed(elapsed)}</div>
                     </div>

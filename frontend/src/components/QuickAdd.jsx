@@ -57,7 +57,7 @@ export default function QuickAdd({ id, status, newTask, onCreated, className = "
         onKeyDown={(e) => { if (e.key === "Escape") { setTitle(""); setOpen(false); lastUsed = null; } }}
         onBlur={() => { if (!title.trim() && !busy) { setOpen(false); if (lastUsed === id) lastUsed = null; } }}
         placeholder="Task title, then Enter" aria-label="New task title" data-testid={`quick-add-input-${id}`}
-        className="w-full rounded-md border border-indigo-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200" />
+        className="w-full rounded-md border border-indigo-300 bg-card px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200" />
     </form>
   );
 }

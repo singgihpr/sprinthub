@@ -67,14 +67,14 @@ export default function Inbox() {
       </div>
 
       <Tabs value={kind} onValueChange={setKind}>
-        <TabsList className="bg-white border border-slate-200 h-10 p-1 flex-wrap h-auto">
+        <TabsList className="bg-card border border-slate-200 h-10 p-1 flex-wrap h-auto">
           {TABS.map((t) => (
             <TabsTrigger key={t.key} value={t.key} data-testid={`inbox-tab-${t.key}`} className="data-[state=active]:bg-indigo-600 data-[state=active]:text-white">{t.label}</TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
 
-      <div className="bg-white border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="inbox-list">
+      <div className="bg-card border border-slate-200 rounded-lg shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid="inbox-list">
         {items.length === 0 && !loading && <p className="p-10 text-center text-sm text-slate-500">Nothing here.</p>}
         <ul className="divide-y divide-slate-100">
           {items.map((n) => {

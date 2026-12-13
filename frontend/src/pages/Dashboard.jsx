@@ -113,22 +113,22 @@ export default function Dashboard({ withPeriodFilter = false }) {
           <div className="flex flex-wrap items-center gap-2" data-testid="analytics-period-controls">
             <Combobox value={projectId} onValueChange={setProjectId} data-testid="analytics-project-select"
               options={[{ value: "all", label: "All projects" }, ...refData.projects.map((p) => ({ value: p.project_id, label: p.name }))]}
-              icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-48 bg-white" />
+              icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-48 bg-card" />
             <CalendarBlank size={16} className="text-slate-400" />
             <Combobox value={period} onValueChange={setPeriod}
               options={PERIODS.map((p) => ({ value: p.v, label: p.l }))}
-              className="h-10 w-44 bg-white" data-testid="analytics-period-select" />
+              className="h-10 w-44 bg-card" data-testid="analytics-period-select" />
             {period === "custom" && (
               <>
-                <Input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} className="h-10 w-40 bg-white" data-testid="analytics-custom-start" />
+                <Input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} className="h-10 w-40 bg-card" data-testid="analytics-custom-start" />
                 <span className="text-slate-400 text-sm">→</span>
-                <Input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} className="h-10 w-40 bg-white" data-testid="analytics-custom-end" />
+                <Input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} className="h-10 w-40 bg-card" data-testid="analytics-custom-end" />
               </>
             )}
-            <Button variant="outline" size="sm" className="h-10 gap-2 bg-white" onClick={doExportCSV} disabled={!data || !range} data-testid="export-csv-btn">
+            <Button variant="outline" size="sm" className="h-10 gap-2 bg-card" onClick={doExportCSV} disabled={!data || !range} data-testid="export-csv-btn">
               <FileCsv size={16} weight="duotone" /> CSV
             </Button>
-            <Button variant="outline" size="sm" className="h-10 gap-2 bg-white" onClick={doExportPDF} disabled={!data || !range || exporting} data-testid="export-pdf-btn">
+            <Button variant="outline" size="sm" className="h-10 gap-2 bg-card" onClick={doExportPDF} disabled={!data || !range || exporting} data-testid="export-pdf-btn">
               <FilePdf size={16} weight="duotone" /> {exporting ? "Exporting…" : "PDF"}
             </Button>
           </div>
@@ -183,7 +183,7 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
         ))}
       </div>
 
-      <div ref={chartsRef} className="space-y-6 bg-white">
+      <div ref={chartsRef} className="space-y-6 bg-card">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="p-6 lg:col-span-2 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
           <div className="flex items-center justify-between mb-6">
@@ -259,7 +259,7 @@ function ReportTables({ report, ownOnly }) {
           {r.rows.length === 0 ? <p className="text-sm text-slate-400 mt-4">Nothing in this period.</p> : (
             <div className="overflow-x-auto mt-4 max-h-96 overflow-y-auto">
               <table className="w-full text-sm">
-                <thead className="text-xs uppercase tracking-wider text-slate-500 sticky top-0 bg-white">
+                <thead className="text-xs uppercase tracking-wider text-slate-500 sticky top-0 bg-card">
                   <tr>{r.header.map((h, i) => <th key={h} className={`py-2 pr-4 font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">

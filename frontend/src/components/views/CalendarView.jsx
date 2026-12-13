@@ -62,7 +62,7 @@ export default function CalendarView({ tasks, projects = [], onEdit, reload }) {
   const today = new Date().toDateString();
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+    <div className="bg-card border border-slate-200 rounded-lg overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
       <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
         <h3 className="font-display text-lg font-semibold">{monthLabel}</h3>
         <div className="flex gap-1">
@@ -84,7 +84,7 @@ export default function CalendarView({ tasks, projects = [], onEdit, reload }) {
           const isToday = d.toDateString() === today;
           return (
             <div key={i} data-testid={`cal-day-${iso}`}
-              className={`min-h-[110px] border-b border-r border-slate-100 p-2 ${dropDay === iso ? "bg-indigo-50 ring-2 ring-inset ring-indigo-300" : inMonth ? "bg-white" : "bg-slate-50/50"}`}
+              className={`min-h-[110px] border-b border-r border-slate-100 p-2 ${dropDay === iso ? "bg-indigo-50 ring-2 ring-inset ring-indigo-300" : inMonth ? "bg-card" : "bg-slate-50/50"}`}
               onDragOver={canEdit ? (e) => { e.preventDefault(); setDropDay(iso); } : undefined}
               onDragLeave={() => setDropDay((x) => (x === iso ? null : x))}
               onDrop={canEdit ? (e) => { e.preventDefault(); setDropDay(null); moveTo(e.dataTransfer.getData("task_id"), iso); } : undefined}>
@@ -99,7 +99,7 @@ export default function CalendarView({ tasks, projects = [], onEdit, reload }) {
                     draggable={canEdit}
                     onDragStart={(e) => e.dataTransfer.setData("task_id", t.task_id)}
                     title={canEdit ? "Drag to another day to change the due date" : t.title}
-                    className="text-[11px] px-1.5 py-0.5 rounded border border-slate-200 border-l-4 bg-white text-slate-700 cursor-pointer truncate"
+                    className="text-[11px] px-1.5 py-0.5 rounded border border-slate-200 border-l-4 bg-card text-slate-700 cursor-pointer truncate"
                     style={{ borderLeftColor: statusMeta(t, projectMap).color }}
                     data-testid={`cal-event-${t.task_id}`}
                   >
