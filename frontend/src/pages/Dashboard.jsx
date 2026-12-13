@@ -6,15 +6,17 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import InfoTip from "@/components/InfoTip";
-import { CheckCircle, Clock, ListChecks, TrendUp, CalendarBlank, FileCsv, FilePdf } from "@phosphor-icons/react";
+import { CheckCircle, Clock, ListChecks, TrendUp, CalendarBlank, FileCsv, FilePdf, FolderOpen, WarningCircle } from "@phosphor-icons/react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell } from "recharts";
-import { exportCSV, exportPDF } from "@/lib/analyticsExport";
+import { exportCSV, exportPDF, buildReport } from "@/lib/analyticsExport";
 
 
 const PERIODS = [
   { v: "7d", l: "Last 7 days" },
   { v: "30d", l: "Last 30 days" },
   { v: "month", l: "This month" },
+  { v: "last_month", l: "Last month" },
+  { v: "year", l: "This year" },
   { v: "custom", l: "Custom range" },
 ];
 
@@ -26,7 +28,10 @@ export default function Dashboard({ withPeriodFilter = false }) {
   const [period, setPeriod] = useState("30d");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
-  const [refData, setRefData] = useState({ tasks: [], projects: [], members: [] });
+  const [projectId, setProjectId] = useState("all");
+  const [entries, setEntries] = useState([]);
+  const [refData, setRefData] = useState({ tasks: [], projects: [], members: [], sprints: [] });
+  const isGuest = currentOrg?.role === "guest";
   const [exporting, setExporting] = useState(false);
   const chartsRef = useRef(null);
 
@@ -36,17 +41,27 @@ export default function Dashboard({ withPeriodFilter = false }) {
     if (period === "7d") { const s = new Date(today); s.setDate(today.getDate() - 6); return { start: isoLocal(s), end: isoLocal(today) }; }
     if (period === "30d") { const s = new Date(today); s.setDate(today.getDate() - 29); return { start: isoLocal(s), end: isoLocal(today) }; }
     if (period === "month") { const s = new Date(today.getFullYear(), today.getMonth(), 1); return { start: isoLocal(s), end: isoLocal(today) }; }
+    if (period === "last_month") return { start: isoLocal(new Date(today.getFullYear(), today.getMonth() - 1, 1)), end: isoLocal(new Date(today.getFullYear(), today.getMonth(), 0)) };
+    if (period === "year") return { start: isoLocal(new Date(today.getFullYear(), 0, 1)), end: isoLocal(today) };
     if (period === "custom" && customStart && customEnd) return { start: customStart, end: customEnd };
     return null;
   }, [withPeriodFilter, period, customStart, customEnd]);
 
   useEffect(() => {
     if (!currentOrg) return;
-    let url = `/orgs/${currentOrg.org_id}/analytics`;
-    if (withPeriodFilter && range) url += `?start=${range.start}&end=${range.end}`;
+    const params = withPeriodFilter && range ? { start: range.start, end: range.end } : {};
+    if (withPeriodFilter && projectId !== "all") params.project_id = projectId;
     setData(null);
-    api.get(url).then((r) => setData(r.data));
-  }, [currentOrg, withPeriodFilter, range]);
+    api.get(`/orgs/${currentOrg.org_id}/analytics`, { params }).then((r) => setData(r.data));
+  }, [currentOrg, withPeriodFilter, range, projectId]);
+
+  // Timesheet entries for the report (members get only their own; guests have none).
+  useEffect(() => {
+    if (!currentOrg || !withPeriodFilter || !range || isGuest) { setEntries([]); return; }
+    const params = { start: range.start, end: range.end };
+    if (projectId !== "all") params.project_id = projectId;
+    api.get(`/orgs/${currentOrg.org_id}/timesheet`, { params }).then((r) => setEntries(r.data)).catch(() => setEntries([]));
+  }, [currentOrg, withPeriodFilter, range, projectId, isGuest]);
 
   useEffect(() => {
     if (!currentOrg || !withPeriodFilter) return;
@@ -54,7 +69,8 @@ export default function Dashboard({ withPeriodFilter = false }) {
       api.get(`/orgs/${currentOrg.org_id}/tasks`),
       api.get(`/orgs/${currentOrg.org_id}/projects`),
       api.get(`/orgs/${currentOrg.org_id}/members`),
-    ]).then(([t, p, m]) => setRefData({ tasks: t.data, projects: p.data, members: m.data }));
+      api.get(`/orgs/${currentOrg.org_id}/sprints`),
+    ]).then(([t, p, m, sp]) => setRefData({ tasks: t.data, projects: p.data, members: m.data, sprints: sp.data }));
   }, [currentOrg, withPeriodFilter]);
 
   const projectMap = useMemo(() => Object.fromEntries(refData.projects.map((p) => [p.project_id, p])), [refData.projects]);
@@ -62,14 +78,18 @@ export default function Dashboard({ withPeriodFilter = false }) {
   const scopedTasks = useMemo(() => {
     if (!range) return [];
     // Same rule as the backend: every task that existed by the end of the period.
-    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end);
-  }, [refData.tasks, range]);
+    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end && (projectId === "all" || t.project_id === projectId));
+  }, [refData.tasks, range, projectId]);
+  const project = projectId === "all" ? null : projectMap[projectId];
+  const report = useMemo(() => (range && !isGuest
+    ? buildReport({ entries, tasks: scopedTasks, sprints: refData.sprints.filter((sp) => projectId === "all" || sp.project_id === projectId), projectMap, memberMap, end: range.end })
+    : []), [range, isGuest, entries, scopedTasks, refData.sprints, projectId, projectMap, memberMap]);
 
-  const doExportCSV = () => exportCSV({ orgName: currentOrg.name, range, data, tasks: scopedTasks, projectMap, memberMap });
+  const doExportCSV = () => exportCSV({ orgName: currentOrg.name, range, data, tasks: scopedTasks, projectMap, memberMap, project, report, entries });
   const doExportPDF = async () => {
     setExporting(true);
     try {
-      await exportPDF({ orgName: currentOrg.name, range, data, tasks: scopedTasks, projectMap, memberMap, chartsEl: chartsRef.current });
+      await exportPDF({ orgName: currentOrg.name, range, data, tasks: scopedTasks, projectMap, memberMap, chartsEl: chartsRef.current, project, report });
     } finally {
       setExporting(false);
     }
@@ -87,10 +107,13 @@ export default function Dashboard({ withPeriodFilter = false }) {
         <div>
           <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">{withPeriodFilter ? "Insights" : "Overview"}</div>
           <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">{withPeriodFilter ? "Analytics" : "Dashboard"}</h1>
-          <p className="text-sm text-slate-500 mt-2">Achievements and productivity across {currentOrg.name?.trim()}.</p>
+          <p className="text-sm text-slate-500 mt-2">Achievements and productivity across {project ? project.name : currentOrg.name?.trim()}.</p>
         </div>
         {withPeriodFilter && (
           <div className="flex flex-wrap items-center gap-2" data-testid="analytics-period-controls">
+            <Combobox value={projectId} onValueChange={setProjectId} data-testid="analytics-project-select"
+              options={[{ value: "all", label: "All projects" }, ...refData.projects.map((p) => ({ value: p.project_id, label: p.name }))]}
+              icon={<FolderOpen size={14} className="mr-1 text-slate-400 shrink-0" />} className="h-10 w-48 bg-white" />
             <CalendarBlank size={16} className="text-slate-400" />
             <Combobox value={period} onValueChange={setPeriod}
               options={PERIODS.map((p) => ({ value: p.v, label: p.l }))}
@@ -115,7 +138,10 @@ export default function Dashboard({ withPeriodFilter = false }) {
       {!data ? (
         <div className="text-slate-500">Loading analytics…</div>
       ) : (
-        <DashboardBody data={data} trendLabel={trendLabel} chartsRef={chartsRef} inPeriod={Boolean(withPeriodFilter && range)} />
+        <>
+          <DashboardBody data={data} trendLabel={trendLabel} chartsRef={chartsRef} inPeriod={Boolean(withPeriodFilter && range)} />
+          {report.length > 0 && <ReportTables report={report} ownOnly={currentOrg.role === "member"} />}
+        </>
       )}
     </div>
   );
@@ -137,11 +163,13 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
       tip: "Completed ÷ total tasks, as a percentage." },
     { icon: Clock, label: "Hours Logged", value: totalHours, tone: "text-orange-700 bg-orange-100",
       tip: "Total time the team tracked on tasks, in hours." },
+    ...(inPeriod ? [{ icon: WarningCircle, label: "Overdue", value: data.overdue_tasks ?? 0, tone: "text-red-700 bg-red-100",
+      tip: "Open tasks past their due date at the end of this period (or today, if earlier)." }] : []),
   ];
 
   return (
     <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 gap-4 ${stats.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         {stats.map((s, i) => (
           <Card key={i} className="p-6 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid={`stat-card-${i}`}>
             <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${s.tone}`}>
@@ -217,5 +245,33 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
       </Card>
       </div>
     </>
+  );
+}
+
+// Report tables under the charts (Analytics only): the same tables the CSV and PDF exports carry.
+function ReportTables({ report, ownOnly }) {
+  return (
+    <div className="space-y-6" data-testid="report-tables">
+      {report.map((r) => (
+        <Card key={r.key} className="p-6 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid={`report-${r.key}`}>
+          <h3 className="font-display font-semibold text-lg">{r.title}</h3>
+          {ownOnly && (r.key === "person" || r.key === "task") && <p className="text-xs text-slate-500 mt-1">Your logged time only.</p>}
+          {r.rows.length === 0 ? <p className="text-sm text-slate-400 mt-4">Nothing in this period.</p> : (
+            <div className="overflow-x-auto mt-4 max-h-96 overflow-y-auto">
+              <table className="w-full text-sm">
+                <thead className="text-xs uppercase tracking-wider text-slate-500 sticky top-0 bg-white">
+                  <tr>{r.header.map((h, i) => <th key={h} className={`py-2 pr-4 font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {r.rows.map((row, k) => (
+                    <tr key={k}>{row.map((c, i) => <td key={i} className={`py-2 pr-4 ${i ? "text-right tabular-nums text-slate-600 whitespace-nowrap" : "text-slate-800"}`}>{c}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      ))}
+    </div>
   );
 }

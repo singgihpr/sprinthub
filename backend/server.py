@@ -1467,8 +1467,8 @@ async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = 
         d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
     except ValueError:
         raise HTTPException(status_code=400, detail="start and end must be YYYY-MM-DD")
-    if d1 < d0 or (d1 - d0).days > 92:
-        raise HTTPException(status_code=400, detail="Choose a range of up to 93 days")
+    if d1 < d0 or (d1 - d0).days > 366:
+        raise HTTPException(status_code=400, detail="Choose a range of up to one year")
     allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
     if project_id and allowed is not None and project_id not in allowed:
         raise HTTPException(status_code=403, detail="No access to this project")
@@ -1881,16 +1881,20 @@ async def toggle_reaction(org_id: str, task_id: str, comment_id: str, body: Reac
 # ----------------------
 @api.get("/orgs/{org_id}/analytics")
 async def analytics(org_id: str, user: dict = Depends(get_current_user),
-                    start: Optional[str] = None, end: Optional[str] = None):
+                    start: Optional[str] = None, end: Optional[str] = None, project_id: Optional[str] = None):
     m = await ensure_member(org_id, user["user_id"])
     allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    if project_id and allowed is not None and project_id not in allowed:
+        raise HTTPException(status_code=403, detail="No access to this project")
     tq = {"org_id": org_id}
-    if allowed is not None:
+    if project_id:
+        tq["project_id"] = project_id
+    elif allowed is not None:
         tq["project_id"] = {"$in": allowed}
     tasks = await db.tasks.find(tq, {"_id": 0}).to_list(5000)
     accessible_task_ids = [t["task_id"] for t in tasks]
     eq = {"org_id": org_id}
-    if allowed is not None:
+    if allowed is not None or project_id:
         eq["task_id"] = {"$in": accessible_task_ids}
     entries = await db.time_entries.find(eq, {"_id": 0}).to_list(5000)
 
@@ -1946,7 +1950,12 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
     total_estimate = sum(t.get("estimate_hours", 0) * 60 for t in estimate_source)
     total_logged = sum(e["minutes"] for e in scoped_entries)
     total_tasks = len(period_tasks)
+    # Open tasks past their due date, as of the period end (or today, if that is earlier).
+    as_of = min(date_list[-1], local_today().isoformat())
+    overdue = sum(1 for t in period_tasks if t.get("due_date") and t["due_date"] < as_of
+                  and not (is_done(t) and (t.get("completed_at") or "")[:10] <= as_of))
     return {
+        "overdue_tasks": overdue,
         "by_status": by_status,
         "statuses": {k: status_meta.get(k, {"key": k, "label": k, "color": "#94A3B8", "category": "todo"}) for k in by_status},
         "total_tasks": total_tasks,

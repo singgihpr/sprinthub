@@ -274,7 +274,15 @@ def main():
     assert [r["minutes"] for r in ts(owner, user_id=member.user_id).json()] == [15]
     assert [r["user_id"] for r in ts(member).json()] == [member.user_id]
     assert ts(guest).status_code == 403
-    assert owner.get(f"{BASE}/orgs/{oid}/timesheet", params={"start": "2026-01-01", "end": "2026-12-31"}).status_code == 400
+    assert owner.get(f"{BASE}/orgs/{oid}/timesheet", params={"start": "2025-01-01", "end": "2026-12-31"}).status_code == 400
+    # Project report: analytics for one project, with overdue tasks.
+    other = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Other", "key": "OTH"}).json()["project_id"]
+    owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Late", "project_id": other, "due_date": "2026-01-10"})
+    owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 7, "date": "2026-01-20"})
+    one = owner.get(f"{BASE}/orgs/{oid}/analytics", params={"start": "2026-01-01", "end": date.today().isoformat(), "project_id": other}).json()
+    assert one["total_tasks"] == 1 and one["overdue_tasks"] == 1 and one["total_logged_minutes"] == 0, one
+    assert owner.get(f"{BASE}/orgs/{oid}/analytics", params={"start": "2026-01-01", "end": date.today().isoformat(), "project_id": prj}).json()["total_logged_minutes"] >= 7
+    assert guest.get(f"{BASE}/orgs/{oid}/analytics", params={"project_id": other}).status_code == 403
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{tA}"); owner.delete(f"{BASE}/orgs/{oid}/tasks/{tB}")
 
     # Workspace activity log: who changed what, kept after the task is deleted.
