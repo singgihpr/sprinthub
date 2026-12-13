@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
-  House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
+  House, ListChecks, FolderOpen, Users, ChartBar, Trophy, CaretUpDown, Plus,
   SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle, BookOpen,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -51,6 +51,7 @@ const NAV = [
   { to: "/activity", label: "Activity Log", icon: ClockCounterClockwise, roles: ["owner", "admin", "manager"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "admin", "manager", "member"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar, roles: ["owner", "admin", "manager", "member"] },
+  { to: "/leaderboard", label: "Leaderboard", icon: Trophy, roles: ["owner", "admin", "manager", "member"] },
   { to: "/help", label: "Help", icon: Question },
 ];
 

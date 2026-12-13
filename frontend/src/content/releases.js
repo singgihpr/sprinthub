@@ -2,6 +2,14 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.17", date: "2026-12-13", title: "Leaderboard pencapaian",
+    items: [
+      ["new", "Menu Leaderboard: peringkat anggota berdasarkan poin dari task selesai, ketepatan waktu, dan jam tercatat dalam periode yang dipilih."],
+      ["new", "Badge otomatis per periode: On time, Finisher, Consistent, dan High priority."],
+      ["new", "Filter periode dan project; rincian poin tampil per orang dan cara hitungnya dijelaskan di halaman."],
+    ],
+  },
+  {
     version: "1.16", date: "2026-12-13", title: "Perbaikan Workspace settings",
     items: [
       ["fixed", "Dialog Workspace settings tidak lagi melebar saat integrasi GitHub & GitLab aktif; URL webhook dipotong rapi dan tombol Save changes terlihat utuh."],

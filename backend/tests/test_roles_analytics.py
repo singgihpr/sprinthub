@@ -491,6 +491,47 @@ def main():
     assert any(x["action"] == "imported" for x in acts), [x["action"] for x in acts][:10]
     assert owner.get(f"{imp}/template").headers["content-type"].startswith("application/vnd.openxmlformats")
 
+    # Leaderboard: priority points, on-time bonus, a point per logged hour, badges; guests refused.
+    lb_prj = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Board", "key": "LB"}).json()["project_id"]
+    owner.post(f"{BASE}/orgs/{oid}/projects/{lb_prj}/members", json={"user_id": member.user_id})
+    tomorrow, yesterday = (date.today() + timedelta(days=1)).isoformat(), (date.today() - timedelta(days=1)).isoformat()
+    def finish(who, prio, due=None):
+        t = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": f"lb {prio}", "project_id": lb_prj, "priority": prio,
+                                                        "assignee_ids": [who.user_id], "due_date": due}).json()
+        assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{t['task_id']}", json={"status": "done"}).is_success
+        return t["task_id"]
+    for _ in range(5):
+        finish(member, "medium", tomorrow)  # 5 x (2 + 1 on time)
+    for _ in range(3):
+        finish(member, "urgent")            # 3 x 5
+    for _ in range(2):
+        finish(member, "low", yesterday)    # 2 x 1, late
+    last = finish(admin, "high", yesterday)  # 3, late
+    for d in range(5):
+        r = member.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": last, "minutes": 30,
+                                                                 "date": (date.today() - timedelta(days=d)).isoformat()})
+        assert r.is_success, r.text
+    lb = owner.get(f"{BASE}/orgs/{oid}/leaderboard", params={"project_id": lb_prj}).json()
+    rows = {r["user_id"]: r for r in lb["rows"]}
+    me = rows[member.user_id]
+    # 5 medium on time (10 + 5) + 3 urgent (15) + 2 low late (2) + 150 minutes (2 hours) = 34
+    assert (me["points"], me["breakdown"], me["completed"], me["on_time_count"], me["with_due"]) == \
+        (34, {"tasks": 27, "on_time": 5, "hours": 2}, 10, 5, 7), me
+    assert sorted(me["badges"]) == ["consistent", "finisher", "high_priority"], me["badges"]  # 5 of 7 on time is under 90%
+    assert rows[admin.user_id]["points"] == 3 and lb["rows"][0]["user_id"] == member.user_id and me["rank"] == 1
+    assert guest.user_id not in rows and lb["rules"]["priority_points"]["urgent"] == 5
+    assert guest.get(f"{BASE}/orgs/{oid}/leaderboard").status_code == 403
+    old = owner.get(f"{BASE}/orgs/{oid}/leaderboard", params={"project_id": lb_prj, "start": "2020-01-01", "end": "2020-01-31"}).json()
+    assert all(r["points"] == 0 for r in old["rows"]), old
+    # A member counts only projects they belong to: admin's points in prj2 (not member's) stay hidden.
+    other = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Hidden", "key": "HID"}).json()["project_id"]
+    t = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "secret", "project_id": other, "priority": "urgent", "assignee_ids": [admin.user_id]}).json()
+    owner.patch(f"{BASE}/orgs/{oid}/tasks/{t['task_id']}", json={"status": "done"})
+    seen = {r["user_id"]: r["points"] for r in member.get(f"{BASE}/orgs/{oid}/leaderboard").json()["rows"]}
+    full = {r["user_id"]: r["points"] for r in owner.get(f"{BASE}/orgs/{oid}/leaderboard").json()["rows"]}
+    assert full[admin.user_id] - seen[admin.user_id] >= 5, (full, seen)
+    assert member.get(f"{BASE}/orgs/{oid}/leaderboard", params={"project_id": other}).status_code == 403
+
     # Test scenario workbook: staff only.
     r = admin.get(f"{BASE}/orgs/{oid}/docs/test-scenarios")
     assert r.status_code == 200 and r.content[:2] == b"PK" and "spreadsheetml" in r.headers["content-type"], r.status_code

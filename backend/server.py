@@ -2590,6 +2590,96 @@ async def toggle_reaction(org_id: str, task_id: str, comment_id: str, body: Reac
 # ----------------------
 # Analytics
 # ----------------------
+# Leaderboard: points per person for a period, from completed tasks, due dates and logged time.
+LEADERBOARD_RULES = {
+    "priority_points": {"low": 1, "medium": 2, "high": 3, "urgent": 5},
+    "on_time_bonus": 1,
+    "points_per_hour": 1,
+    "badges": {
+        "on_time": {"label": "On time", "rule": "At least 5 completed tasks with a due date, 90% or more done on time", "min_with_due": 5, "min_rate": 0.9},
+        "finisher": {"label": "Finisher", "rule": "At least 10 tasks completed", "min_completed": 10},
+        "consistent": {"label": "Consistent", "rule": "Time logged on at least 5 different days", "min_days": 5},
+        "high_priority": {"label": "High priority", "rule": "At least 3 High or Urgent tasks completed", "min_high": 3},
+    },
+}
+
+@api.get("/orgs/{org_id}/leaderboard")
+async def leaderboard(org_id: str, user: dict = Depends(get_current_user),
+                      start: Optional[str] = None, end: Optional[str] = None, project_id: Optional[str] = None):
+    m = await require_not_guest(org_id, user)
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    if project_id and allowed is not None and project_id not in allowed:
+        raise HTTPException(status_code=403, detail="No access to this project")
+    try:
+        end_date = datetime.fromisoformat(end).date() if end else now_utc().date()
+        start_date = datetime.fromisoformat(start).date() if start else end_date - timedelta(days=29)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid date format, use YYYY-MM-DD")
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+    if (end_date - start_date).days > 366:
+        start_date = end_date - timedelta(days=366)
+    start_iso, end_iso = start_date.isoformat(), end_date.isoformat()
+
+    tq = {"org_id": org_id}
+    if project_id:
+        tq["project_id"] = project_id
+    elif allowed is not None:
+        tq["project_id"] = {"$in": allowed}
+    tasks = await db.tasks.find(tq, {"_id": 0, "task_id": 1, "assignee_ids": 1, "assignee_id": 1, "priority": 1,
+                                     "due_date": 1, "completed_at": 1, "status": 1, "status_category": 1}).to_list(20000)
+    eq = {"org_id": org_id, "date": {"$gte": start_iso, "$lte": end_iso}}
+    if project_id or allowed is not None:
+        eq["task_id"] = {"$in": [t["task_id"] for t in tasks]}
+    entries = await db.time_entries.find(eq, {"_id": 0, "user_id": 1, "minutes": 1, "date": 1}).to_list(50000)
+
+    memberships = await db.memberships.find({"org_id": org_id, "role": {"$ne": "guest"}}, {"_id": 0}).to_list(1000)
+    users = {u["user_id"]: u for u in await db.users.find({"user_id": {"$in": [x["user_id"] for x in memberships]}},
+                                                          {"_id": 0, "user_id": 1, "name": 1, "email": 1, "picture": 1}).to_list(1000)}
+    R, B = LEADERBOARD_RULES, LEADERBOARD_RULES["badges"]
+    stats = {x["user_id"]: {"task_points": 0, "completed": 0, "with_due": 0, "on_time": 0, "high": 0, "minutes": 0, "days": set()}
+             for x in memberships}
+    for t in tasks:
+        done_on = (t.get("completed_at") or "")[:10]
+        if not is_done(t) or not (start_iso <= done_on <= end_iso):
+            continue
+        for uid in task_assignees(t):
+            st = stats.get(uid)
+            if st is None:
+                continue
+            st["completed"] += 1
+            st["task_points"] += R["priority_points"].get(t.get("priority"), 2)
+            st["high"] += t.get("priority") in ("high", "urgent")
+            if t.get("due_date"):
+                st["with_due"] += 1
+                st["on_time"] += done_on <= t["due_date"][:10]
+    for e in entries:
+        st = stats.get(e.get("user_id"))
+        if st is not None:
+            st["minutes"] += e.get("minutes") or 0
+            st["days"].add(e.get("date"))
+
+    rows = []
+    for x in memberships:
+        uid, st, u = x["user_id"], stats[x["user_id"]], users.get(x["user_id"], {})
+        hours_points = st["minutes"] // 60 * R["points_per_hour"]
+        bonus = st["on_time"] * R["on_time_bonus"]
+        badges = [k for k, ok in (
+            ("on_time", st["with_due"] >= B["on_time"]["min_with_due"] and st["on_time"] >= B["on_time"]["min_rate"] * st["with_due"]),
+            ("finisher", st["completed"] >= B["finisher"]["min_completed"]),
+            ("consistent", len(st["days"]) >= B["consistent"]["min_days"]),
+            ("high_priority", st["high"] >= B["high_priority"]["min_high"]),
+        ) if ok]
+        rows.append({"user_id": uid, "name": u.get("name") or u.get("email"), "picture": u.get("picture"), "role": x["role"],
+                     "points": st["task_points"] + bonus + hours_points,
+                     "breakdown": {"tasks": st["task_points"], "on_time": bonus, "hours": hours_points},
+                     "completed": st["completed"], "on_time_count": st["on_time"], "with_due": st["with_due"],
+                     "minutes": st["minutes"], "badges": badges})
+    rows.sort(key=lambda r: (-r["points"], -r["completed"], (r["name"] or "").lower()))
+    for i, r in enumerate(rows):
+        r["rank"] = i + 1 if i == 0 or r["points"] != rows[i - 1]["points"] else rows[i - 1]["rank"]
+    return {"start": start_iso, "end": end_iso, "rows": rows, "rules": R}
+
 @api.get("/orgs/{org_id}/analytics")
 async def analytics(org_id: str, user: dict = Depends(get_current_user),
                     start: Optional[str] = None, end: Optional[str] = None, project_id: Optional[str] = None):

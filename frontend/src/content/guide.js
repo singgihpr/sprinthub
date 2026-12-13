@@ -221,6 +221,22 @@ export const GUIDE = [
     ],
   },
   {
+    id: "leaderboard", title: "Leaderboard", path: "/leaderboard", roles: STAFF,
+    intro: "Peringkat anggota berdasarkan poin pencapaian dalam periode yang dipilih. Guest tidak bisa membuka menu ini dan tidak ikut diperingkat.",
+    steps: [
+      "Buka menu Leaderboard, lalu pilih periode (Last 7 days, Last 30 days, This month, Last month, This year, atau Custom range) dan project bila perlu.",
+      "Tiga teratas tampil di bagian atas; tabel menampilkan semua anggota dengan poin, task selesai, persentase tepat waktu, jam tercatat, dan badge. Baris Anda ditandai \"(you)\".",
+      "Angka kecil di bawah poin adalah rinciannya: poin task + bonus tepat waktu + poin jam.",
+    ],
+    tips: [
+      "Poin task per assignee untuk setiap task yang selesai dalam periode: Low 1, Medium 2, High 3, Urgent 5.",
+      "Bonus +1 bila task selesai pada atau sebelum due date-nya.",
+      "+1 poin untuk setiap jam penuh waktu yang dicatat dalam periode.",
+      "Badge: On time (minimal 5 task selesai dengan due date, 90% atau lebih tepat waktu), Finisher (minimal 10 task selesai), Consistent (mencatat waktu di minimal 5 hari berbeda), High priority (minimal 3 task High/Urgent selesai).",
+      "Hanya task di project yang bisa Anda lihat yang dihitung, sama seperti Analytics.",
+    ],
+  },
+  {
     id: "search", title: "Pencarian dan shortcut keyboard",
     intro: "Kerjakan semuanya lebih cepat tanpa mouse.",
     steps: [
