@@ -74,6 +74,13 @@ export function describeActivity(a, maps = {}) {
   };
   switch (a.action) {
     case "created": return "created this task";
+    case "time_logged": return `logged ${fmtDuration(a.minutes)} on ${a.date}${a.text && a.text !== "Timer" ? ` (${q(a.text)})` : a.text === "Timer" ? " with the timer" : ""}`;
+    case "time_deleted": return `deleted ${fmtDuration(a.minutes)} logged on ${a.date}${a.owner_id && a.owner_id !== a.user_id ? ` by ${personName(memberMap[a.owner_id])}` : ""}`;
+    case "time_updated": {
+      const parts = Object.keys(a.new || {}).map((k) => k === "minutes" ? `time from ${fmtDuration(a.old[k])} to ${fmtDuration(a.new[k])}`
+        : k === "date" ? `date from ${a.old[k]} to ${a.new[k]}` : `note to ${q(a.new[k])}`);
+      return `changed a time entry${a.owner_id && a.owner_id !== a.user_id ? ` of ${personName(memberMap[a.owner_id])}` : ""}: ${parts.join(", ")}`;
+    }
     case "deleted": return a.count ? `deleted this task and its ${a.count} subtask${a.count > 1 ? "s" : ""}` : "deleted this task";
     case "project_deleted": return `deleted project ${q(a.project_name)} and its ${a.count} task${a.count === 1 ? "" : "s"}`;
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
@@ -112,6 +119,8 @@ export function parseDuration(text) {
   if (!m || (!m[1] && !m[2])) return null;
   return Math.round(parseFloat((m[1] || "0").replace(",", ".")) * 60 + +(m[2] || 0)) || null;
 }
+
+export const fmtDuration = (m) => `${Math.floor((m || 0) / 60)}h ${(m || 0) % 60}m`;
 
 // Today in the browser's time zone, as YYYY-MM-DD.
 export const todayISO = () => new Date().toLocaleDateString("en-CA");

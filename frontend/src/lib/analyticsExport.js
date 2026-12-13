@@ -39,7 +39,7 @@ function buildTaskRows({ tasks, projectMap, memberMap }) {
   });
 }
 
-function csvEscape(v) {
+export function csvEscape(v) {
   const s = String(v ?? "");
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

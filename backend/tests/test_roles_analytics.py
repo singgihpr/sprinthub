@@ -261,6 +261,20 @@ def main():
     assert owner.patch(f"{BASE}/orgs/{oid}/time-entries/{e['entry_id']}", json={"minutes": 30, "note": "fixed"}).json()["minutes"] == 30
     assert logged(tA) == 31
     assert owner.delete(f"{BASE}/orgs/{oid}/time-entries/{e['entry_id']}").is_success and logged(tA) == 1
+    acts = [a["action"] for a in owner.get(f"{BASE}/orgs/{oid}/tasks/{tA}/activity").json()]
+    assert acts.count("time_logged") == 2 and "time_updated" in acts and "time_deleted" in acts, acts
+    # Timesheet: a date range, members see only their own time.
+    assert owner.post(f"{BASE}/orgs/{oid}/projects/{prj}/members", json={"user_id": member.user_id}).status_code in (200, 400)
+    owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 60, "date": "2026-02-02"})
+    member.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 15, "date": "2026-02-03"})
+    owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 5, "date": "2026-03-01"})
+    ts = lambda who, **p: who.get(f"{BASE}/orgs/{oid}/timesheet", params={"start": "2026-02-01", "end": "2026-02-28", **p})
+    rows = ts(owner).json()
+    assert sorted((r["date"], r["minutes"], r["task_title"]) for r in rows) == [("2026-02-02", 60, "Timer A"), ("2026-02-03", 15, "Timer A")], rows
+    assert [r["minutes"] for r in ts(owner, user_id=member.user_id).json()] == [15]
+    assert [r["user_id"] for r in ts(member).json()] == [member.user_id]
+    assert ts(guest).status_code == 403
+    assert owner.get(f"{BASE}/orgs/{oid}/timesheet", params={"start": "2026-01-01", "end": "2026-12-31"}).status_code == 400
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{tA}"); owner.delete(f"{BASE}/orgs/{oid}/tasks/{tB}")
 
     # Workspace activity log: who changed what, kept after the task is deleted.

@@ -16,6 +16,7 @@ import Sprints from "@/pages/Sprints";
 import Members from "@/pages/Members";
 import TeamActivity from "@/pages/TeamActivity";
 import ActivityLog from "@/pages/ActivityLog";
+import Timesheet from "@/pages/Timesheet";
 import Profile from "@/pages/Profile";
 import Analytics from "@/pages/Analytics";
 
@@ -52,6 +53,7 @@ function AppRoutes() {
         <Route path="members" element={<Members />} />
         <Route path="team" element={<TeamActivity />} />
         <Route path="activity" element={<ActivityLog />} />
+        <Route path="timesheet" element={<Timesheet />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="profile" element={<Profile />} />
       </Route>

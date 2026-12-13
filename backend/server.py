@@ -978,15 +978,16 @@ async def notify(org_id: str, task: dict, actor_id: str, activity: dict, extra: 
         "activity": activity, "read": False, "created_at": now,
     } for uid in recipients])
 
-async def log_activity(org_id: str, task: dict, user_id: str, action: str, **extra):
-    """Record a task event and tell the people following the task."""
+async def log_activity(org_id: str, task: dict, user_id: str, action: str, quiet: bool = False, **extra):
+    """Record a task event and tell the people following the task (unless quiet)."""
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": task["task_id"],
         # Kept so the workspace log can filter by project and name the task after it is deleted.
         "project_id": task.get("project_id"), "task_title": task.get("title"),
         "user_id": user_id, "action": action, "created_at": now_utc().isoformat(), **extra,
     })
-    await notify(org_id, task, user_id, {"action": action, **extra})
+    if not quiet:
+        await notify(org_id, task, user_id, {"action": action, **extra})
 
 def checklist_changes(old: list, new: list) -> list:
     """Describe checklist edits as (action, text) pairs."""
@@ -1442,7 +1443,7 @@ async def list_time_entries(org_id: str, task_id: Optional[str] = None, user: di
 @api.post("/orgs/{org_id}/time-entries")
 async def create_time_entry(org_id: str, body: TimeEntryCreate, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
-    await require_task_access(org_id, body.task_id, user)
+    task = await require_task_access(org_id, body.task_id, user)
     doc = {
         "entry_id": new_id("te"), "org_id": org_id,
         "task_id": body.task_id, "user_id": user["user_id"],
@@ -1452,8 +1453,41 @@ async def create_time_entry(org_id: str, body: TimeEntryCreate, user: dict = Dep
     }
     await db.time_entries.insert_one(dict(doc))
     await db.tasks.update_one({"task_id": body.task_id, "org_id": org_id}, {"$inc": {"logged_minutes": body.minutes}})
+    await log_activity(org_id, task, user["user_id"], "time_logged", quiet=True, minutes=body.minutes, date=doc["date"], text=body.note or "")
     doc.pop("_id", None)
     return doc
+
+@api.get("/orgs/{org_id}/timesheet")
+async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = None, project_id: Optional[str] = None,
+                    user: dict = Depends(get_current_user)):
+    """Time entries between two dates (inclusive) with their task and project.
+    Members see only their own time; owners, admins and managers see everyone's in their projects."""
+    m = await require_not_guest(org_id, user)
+    try:
+        d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="start and end must be YYYY-MM-DD")
+    if d1 < d0 or (d1 - d0).days > 92:
+        raise HTTPException(status_code=400, detail="Choose a range of up to 93 days")
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    if project_id and allowed is not None and project_id not in allowed:
+        raise HTTPException(status_code=403, detail="No access to this project")
+    tq = {"org_id": org_id}
+    if project_id:
+        tq["project_id"] = project_id
+    elif allowed is not None:
+        tq["project_id"] = {"$in": allowed}
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1})}
+    q = {"org_id": org_id, "date": {"$gte": start, "$lte": end}, "task_id": {"$in": list(tasks)}}
+    if m["role"] == "member":
+        q["user_id"] = user["user_id"]
+    elif user_id:
+        q["user_id"] = user_id
+    entries = await db.time_entries.find(q, {"_id": 0}).sort([("date", 1), ("created_at", 1)]).to_list(20000)
+    for e in entries:
+        e["task_title"] = tasks[e["task_id"]]["title"]
+        e["project_id"] = tasks[e["task_id"]]["project_id"]
+    return entries
 
 async def _own_entry(org_id: str, entry_id: str, user: dict) -> dict:
     """The entry, if the user logged it or is an owner/admin."""
@@ -1463,24 +1497,30 @@ async def _own_entry(org_id: str, entry_id: str, user: dict) -> dict:
         raise HTTPException(status_code=404, detail="Time entry not found")
     if e["user_id"] != user["user_id"] and m["role"] not in ("owner", "admin"):
         raise HTTPException(status_code=403, detail="Only the person who logged this time or an admin can change it")
-    await require_task_access(org_id, e["task_id"], user)
+    e["_task"] = await require_task_access(org_id, e["task_id"], user)
     return e
 
 @api.patch("/orgs/{org_id}/time-entries/{entry_id}")
 async def update_time_entry(org_id: str, entry_id: str, body: TimeEntryUpdate, user: dict = Depends(get_current_user)):
     e = await _own_entry(org_id, entry_id, user)
-    changes = body.model_dump(exclude_none=True)
+    task = e.pop("_task")
+    changes = {k: v for k, v in body.model_dump(exclude_none=True).items() if v != e.get(k)}
     if changes:
         await db.time_entries.update_one({"entry_id": entry_id}, {"$set": changes})
         if "minutes" in changes:
             await db.tasks.update_one({"task_id": e["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": changes["minutes"] - e["minutes"]}})
+        await log_activity(org_id, task, user["user_id"], "time_updated", quiet=True,
+                           old={k: e.get(k) for k in changes}, new=changes, owner_id=e["user_id"])
     return {**e, **changes}
 
 @api.delete("/orgs/{org_id}/time-entries/{entry_id}")
 async def delete_time_entry(org_id: str, entry_id: str, user: dict = Depends(get_current_user)):
     e = await _own_entry(org_id, entry_id, user)
+    task = e.pop("_task")
     await db.time_entries.delete_one({"entry_id": entry_id})
     await db.tasks.update_one({"task_id": e["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": -e["minutes"]}})
+    await log_activity(org_id, task, user["user_id"], "time_deleted", quiet=True,
+                       minutes=e["minutes"], date=e["date"], owner_id=e["user_id"])
     return {"ok": True}
 
 async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
@@ -1499,9 +1539,11 @@ async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
         "date": started.astimezone(APP_TZ).date().isoformat(),
         "created_at": now_utc().isoformat()
     }
-    if await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 1}):  # task may be gone
+    task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 0})
+    if task:  # the task may have been deleted while the timer ran
         await db.time_entries.insert_one(dict(entry))
         await db.tasks.update_one({"task_id": t["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": minutes}})
+        await log_activity(org_id, task, user_id, "time_logged", quiet=True, minutes=minutes, date=entry["date"], text="Timer")
     entry.pop("_id", None)
     return entry
 
