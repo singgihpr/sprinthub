@@ -103,7 +103,8 @@ MODULES = [
         ("Import", "Baris tanpa judul dan tanggal salah", MGR, "-", "1. Preview\n2. Import\n3. Download report", "-", "Baris dilewati dengan alasan; laporan .csv berisi baris itu", M, NEG),
         ("Import", "Lebih dari 2.000 baris", MGR, "File 2.001 baris", "1. Pilih file", "-", "Pesan error batas 2.000 baris; tidak ada task dibuat", M, NEG),
         ("Import", "File tidak didukung", MGR, "-", "1. Pilih file .pdf atau JSON bukan Trello", "-", "Pesan error; tidak ada task dibuat", L, NEG),
-        ("Import", "Member tidak bisa import", MEM, "-", "1. Buka Projects", "-", "Tombol Import tasks tidak tampil; API menolak 403", H, NEG),
+        ("Import", "Import dari halaman Tasks", MGR, "Filter project WEB aktif", "1. Tasks › Import", "-", "Dialog import terbuka dengan project WEB terpilih; setelah import, task tampil di daftar", M, POS),
+        ("Import", "Member tidak bisa import", MEM, "-", "1. Buka Projects dan Tasks", "-", "Tombol Import tasks dan Import tidak tampil; API menolak 403", H, NEG),
         ("Import", "Tercatat di Activity Log", ADM, "Import selesai", "1. Buka Activity Log", "-", "Entri \"imported n tasks from …\"", L, POS),
     ]),
     ("SPR", "Sprints", [

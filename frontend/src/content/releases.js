@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.15", date: "2026-12-13", title: "Import dari halaman Tasks",
+    items: [
+      ["improved", "Tombol Import juga ada di halaman Tasks (Owner, Admin, Manager). Jika filter project aktif, project itu langsung terpilih sebagai tujuan."],
+    ],
+  },
+  {
     version: "1.14", date: "2026-12-13", title: "Import task dari Excel, Jira, ClickUp, dan Trello",
     items: [
       ["new", "Tombol Import tasks di halaman Projects: impor task dari file Excel/CSV, export CSV Jira, export CSV ClickUp, atau export JSON Trello."],

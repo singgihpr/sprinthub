@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
-import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack } from "@phosphor-icons/react";
+import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack, UploadSimple } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
 import { assigneesOf, unionStatuses, taskKey } from "@/lib/tasks";
 import { api } from "@/lib/api";
 import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
+import ImportDialog from "@/components/ImportDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
 import TagPicker from "@/components/TagPicker";
 import { useSearchParams } from "react-router-dom";
@@ -38,6 +39,8 @@ export default function Tasks() {
   const { currentOrg } = useOrg();
   const { user } = useAuth();
   const canEdit = currentOrg?.role !== "guest";
+  const canImport = ["owner", "admin", "manager"].includes(currentOrg?.role);
+  const [importOpen, setImportOpen] = useState(false);
   const { tasks, projects, members, sprints, load } = useTaskData();
   const [tagFilter, setTagFilter] = useState([]);
   const [tagMode, setTagMode] = useState("any"); // task has any / all of the chosen tags
@@ -148,11 +151,20 @@ export default function Tasks() {
           <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Tasks</h1>
           <p className="text-sm text-slate-500 mt-2">Sprint backlog & routine work — pick your view.</p>
         </div>
-        {canEdit && projects.length > 0 && (
-          <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setDialog({ open: true, task: null })} data-testid="new-task-btn">
-            <Plus size={16} weight="bold" /> New task
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {canImport && (
+            <Button variant="outline" className="gap-2" onClick={() => setImportOpen(true)} data-testid="tasks-import-btn">
+              <UploadSimple size={16} /> Import
+            </Button>
+          )}
+          {canEdit && projects.length > 0 && (
+            <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setDialog({ open: true, task: null })} data-testid="new-task-btn">
+              <Plus size={16} weight="bold" /> New task
+            </Button>
+          )}
+        </div>
+        {canImport && <ImportDialog open={importOpen} onOpenChange={setImportOpen} projects={projects} onImported={load}
+          defaultProjectId={projectFilter !== "all" ? projectFilter : ""} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-3 justify-between">

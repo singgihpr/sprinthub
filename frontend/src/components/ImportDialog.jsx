@@ -29,7 +29,7 @@ const download = (blob, name) => {
 };
 
 // Import tasks from a file: choose source, file and project; check the column mapping and preview; import.
-export default function ImportDialog({ open, onOpenChange, projects, onImported }) {
+export default function ImportDialog({ open, onOpenChange, projects, onImported, defaultProjectId = "" }) {
   const { currentOrg } = useOrg();
   const [source, setSource] = useState("excel");
   const [file, setFile] = useState(null);
@@ -45,8 +45,8 @@ export default function ImportDialog({ open, onOpenChange, projects, onImported 
   const target = projectId === NEW ? "" : projectId;
 
   useEffect(() => {
-    if (open) { setFile(null); setPreview(null); setResult(null); setMapping(null); setStatusMap({}); setProjectId(""); }
-  }, [open]);
+    if (open) { setFile(null); setPreview(null); setResult(null); setMapping(null); setStatusMap({}); setProjectId(defaultProjectId); }
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const form = (extra = {}) => {
     const fd = new FormData();
