@@ -7,7 +7,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, unionStatuses } from "@/lib/tasks";
+import { assigneesOf, unionStatuses, taskKey } from "@/lib/tasks";
+import { api } from "@/lib/api";
 import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
@@ -73,14 +74,21 @@ export default function Tasks() {
     if (s) setSprintFilter(s);
     if (a) setAssignee(a);
     if (searchParams.get("new") === "1" && canEdit) setDialog({ open: true, task: null });
+    const key = searchParams.get("key"); // ?key=WEB-12 opens that task
+    if (key && currentOrg) {
+      api.get(`/orgs/${currentOrg.org_id}/tasks/by-key/${encodeURIComponent(key)}`)
+        .then(({ data }) => setSearchParams((q) => { q.delete("key"); q.set("task", data.task_id); return q; }, { replace: true }))
+        .catch(() => setSearchParams((q) => { q.delete("key"); return q; }, { replace: true }));
+    }
     if (p || s || a || v || searchParams.get("new")) {
       setSearchParams((q) => { ["project", "sprint", "assignee", "view", "new"].forEach((k) => q.delete(k)); return q; }, { replace: true });
     }
-  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchParams, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem("task_group_by", groupBy); }, [groupBy]);
 
+  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const filtered = tasks.filter((t) => {
-    if (query && !t.title.toLowerCase().includes(query.toLowerCase())) return false;
+    if (query && !t.title.toLowerCase().includes(query.toLowerCase()) && taskKey(t, projectMap).toLowerCase() !== query.trim().toLowerCase()) return false;
     if (projectFilter !== "all" && t.project_id !== projectFilter) return false;
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (sprintFilter === "backlog" && t.sprint_id) return false;

@@ -11,7 +11,7 @@ import QuickAdd from "@/components/QuickAdd";
 import BulkBar from "@/components/BulkBar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
+import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses, taskKey } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -60,6 +60,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
             <Checkbox checked={picked.has(t.task_id)} onCheckedChange={(v) => toggle([t.task_id], v === true)}
               className="mr-3 align-middle" aria-label={`Select ${t.title}`} data-testid={`select-task-${t.task_id}`} />
           )}
+          {taskKey(t, projectMap) && <span className="mr-2 font-mono text-[11px] font-normal text-slate-400" data-testid={`task-key-${t.task_id}`}>{taskKey(t, projectMap)}</span>}
           <button type="button" onClick={() => onEdit(t)} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${t.task_id}`}>
             {t.title}
           </button>

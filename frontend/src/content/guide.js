@@ -143,6 +143,24 @@ export const GUIDE = [
     ],
   },
   {
+    id: "git", title: "Nomor task dan GitHub/GitLab", roles: STAFF,
+    intro: "Setiap task punya nomor unik per project, misalnya WEB-12 (key project + urutan). Nomor ini menyambungkan task dengan kode di GitHub atau GitLab.",
+    steps: [
+      "Nomor task tampil di List, kartu Board, dan header panel task. Cari dengan nomornya di Ctrl+K atau kotak Search tasks.",
+      "Owner/Admin: buka nama workspace › Workspace settings › GitHub & GitLab, aktifkan, lalu klik \"Make a secret\" dan salin secret-nya (hanya tampil sekali).",
+      "GitHub: Settings repo › Webhooks › Add webhook. Payload URL = URL GitHub dari pengaturan, content type application/json, Secret = secret tadi, event Pushes dan Pull requests.",
+      "GitLab: Settings project › Webhooks. URL = URL GitLab, Secret token = secret tadi, trigger Push events dan Merge request events.",
+      "Sebut nomor task di pesan commit, nama branch (mis. feature/WEB-12-login), atau judul/deskripsi pull/merge request.",
+      "Commit, branch, dan pull/merge request itu tampil di bagian Development pada panel task.",
+    ],
+    tips: [
+      "Pull/merge request yang dibuka memindahkan task dari To Do ke status aktif pertama (bisa dimatikan).",
+      "Tulis \"Fixes WEB-12\", \"Closes WEB-12\", atau \"Resolves WEB-12\": saat di-merge atau di-push ke branch utama, task ditandai selesai (bisa dimatikan).",
+      "Perubahan otomatis tercatat di riwayat task atas nama GitHub atau GitLab.",
+      "Task yang dipindah ke project lain mendapat nomor baru; nomor lamanya tetap dikenali.",
+    ],
+  },
+  {
     id: "projects", title: "Projects", path: "/projects",
     intro: "Project mengelompokkan task, anggota, status, dan field kustom.",
     steps: [

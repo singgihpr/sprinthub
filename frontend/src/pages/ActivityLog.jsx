@@ -86,7 +86,7 @@ export default function ActivityLog() {
                       <span className="h-8 w-8 shrink-0 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold inline-flex items-center justify-center">{initials(m)}</span>
                       <div className="min-w-0 flex-1">
                         <p className="text-slate-700">
-                          <span className="font-medium text-slate-900">{m ? personName(m) : "A former member"}</span> {describeActivity(a, maps)}
+                          <span className="font-medium text-slate-900">{m ? personName(m) : a.actor_name || "A former member"}</span> {describeActivity(a, maps)}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
                           {a.task_id && (a.task_exists

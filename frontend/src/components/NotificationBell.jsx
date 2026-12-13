@@ -84,7 +84,7 @@ export default function NotificationBell() {
                   {!n.read && <span className="mt-1.5 h-2 w-2 rounded-full bg-indigo-600 shrink-0" aria-label="Unread" />}
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-slate-700">
-                      {n.actor_id ? <><span className="font-medium text-slate-900">{actor?.name || actor?.email || "Someone"}</span>{" "}</> : "⏰ "}
+                      {n.actor_id || n.activity?.actor_name ? <><span className="font-medium text-slate-900">{actor?.name || actor?.email || n.activity?.actor_name || "Someone"}</span>{" "}</> : "⏰ "}
                       {describeActivity(n.activity, { memberMap: members })}
                     </span>
                     <span className="block text-xs text-slate-500 truncate mt-0.5">{n.task_title} · {timeAgo(n.created_at)}</span>

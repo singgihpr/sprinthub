@@ -6,7 +6,7 @@ import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
 import { toast } from "sonner";
 import QuickAdd from "@/components/QuickAdd";
-import { assigneesOf, statusesOf, unionStatuses } from "@/lib/tasks";
+import { assigneesOf, statusesOf, unionStatuses, taskKey } from "@/lib/tasks";
 const PRIO = {
   urgent: "border-l-red-500",
   high: "border-l-orange-500",
@@ -68,7 +68,7 @@ export default function BoardView({ tasks, projects, members, onEdit, reload, ne
                     className={`bg-card rounded-lg border border-slate-200 p-3 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-transform border-l-4 ${PRIO[t.priority]}`}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{projectMap[t.project_id]?.key || "—"}</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{taskKey(t, projectMap) || projectMap[t.project_id]?.key || "—"}</span>
                       <Badge variant="secondary" className="text-[10px] capitalize">{t.type}</Badge>
                     </div>
                     <div className="text-sm font-medium text-slate-900 leading-snug">{t.title}</div>

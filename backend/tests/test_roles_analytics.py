@@ -374,6 +374,57 @@ def main():
     for d in (ws_doc, child_doc, secret):
         owner.delete(f"{dbase}/{d['doc_id']}")
 
+    # Task keys: numbered per project; a moved task keeps its old key working.
+    gh = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Git", "key": "GH"}).json()["project_id"]
+    k1 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "K1", "project_id": gh}).json()
+    k2 = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "K2", "project_id": gh}).json()
+    assert (k1["number"], k2["number"]) == (1, 2), (k1.get("number"), k2.get("number"))
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/gh-2").json()["task_id"] == k2["task_id"]
+    mv = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Mover", "project_id": gh}).json()
+    owner.patch(f"{BASE}/orgs/{oid}/tasks/{mv['task_id']}", json={"project_id": prj2})
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/GH-3").json()["project_id"] == prj2
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/GH-99").status_code == 404
+
+    # GitHub / GitLab webhooks.
+    import hmac as _hmac, hashlib as _hashlib, json as _json
+    ig = f"{BASE}/orgs/{oid}/integrations"
+    assert member.get(ig).status_code == 403
+    hook = f"{BASE}/integrations/github/{oid}"
+    assert httpx.post(hook, content=b"{}").status_code == 404  # not enabled
+    secret_ = owner.post(f"{ig}/secret").json()["secret"]
+    assert owner.patch(ig, json={"enabled": True}).json() == {"enabled": True, "has_secret": True, "auto_progress": True, "auto_done": True}
+    def gh_send(event, payload, delivery):
+        raw = _json.dumps(payload).encode()
+        sig = "sha256=" + _hmac.new(secret_.encode(), raw, _hashlib.sha256).hexdigest()
+        return httpx.post(hook, content=raw, headers={"X-GitHub-Event": event, "X-GitHub-Delivery": delivery, "X-Hub-Signature-256": sig})
+    assert httpx.post(hook, content=b"{}", headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": "sha256=bad"}).status_code == 401
+    repo = {"full_name": "acme/web", "html_url": "https://github.com/acme/web", "default_branch": "main"}
+    pr = {"action": "opened", "repository": repo, "pull_request": {"number": 7, "title": "GH-1 login page", "body": "Fixes GH-1",
+          "html_url": "https://github.com/acme/web/pull/7", "state": "open", "merged": False, "head": {"ref": "feature/gh-1"}, "user": {"login": "dev"}}}
+    assert gh_send("pull_request", pr, f"d1-{oid}").json() == {"ok": True}
+    assert gh_send("pull_request", pr, f"d1-{oid}").json().get("duplicate") is True
+    t1 = owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/GH-1").json()
+    assert t1["status_category"] == "active", t1["status"]
+    links = owner.get(f"{BASE}/orgs/{oid}/tasks/{k1['task_id']}/links").json()
+    assert [(l["kind"], l["state"]) for l in links] == [("pr", "open")], links
+    pr["pull_request"].update(state="closed", merged=True)
+    gh_send("pull_request", pr, f"d2-{oid}")
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/GH-1").json()["status_category"] == "done"
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/{k1['task_id']}/links").json()[0]["state"] == "merged"
+    acts = owner.get(f"{BASE}/orgs/{oid}/tasks/{k1['task_id']}/activity").json()
+    assert any(a.get("actor_name") == "GitHub" and a.get("new") == "done" for a in acts), acts
+    # GitLab push to main with "closes" moves GH-2 to done; a key of another workspace does nothing.
+    lab = f"{BASE}/integrations/gitlab/{oid}"
+    push = {"ref": "refs/heads/main", "project": {"path_with_namespace": "acme/api", "web_url": "https://gitlab.com/acme/api", "default_branch": "main"},
+            "commits": [{"id": "abc123def4567890", "message": "Add API\n\ncloses gh-2", "url": "https://gitlab.com/acme/api/-/commit/abc123",
+                         "author": {"name": "Dev"}, "timestamp": "2026-12-13T10:00:00Z"}]}
+    assert httpx.post(lab, json=push, headers={"X-Gitlab-Token": "wrong", "X-Gitlab-Event": "Push Hook"}).status_code == 401
+    assert httpx.post(lab, json=push, headers={"X-Gitlab-Token": secret_, "X-Gitlab-Event": "Push Hook", "X-Gitlab-Event-UUID": f"g1-{oid}"}).json() == {"ok": True}
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/by-key/GH-2").json()["status_category"] == "done"
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/{k2['task_id']}/links").json()[0]["kind"] == "commit"
+    owner.patch(ig, json={"enabled": False})
+    assert httpx.post(lab, json=push, headers={"X-Gitlab-Token": secret_, "X-Gitlab-Event": "Push Hook"}).status_code == 404
+
     # Test scenario workbook: staff only.
     r = admin.get(f"{BASE}/orgs/{oid}/docs/test-scenarios")
     assert r.status_code == 200 and r.content[:2] == b"PK" and "spreadsheetml" in r.headers["content-type"], r.status_code

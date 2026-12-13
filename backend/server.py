@@ -9,7 +9,11 @@ import uuid
 import logging
 import asyncio
 import hashlib
+import json
 import secrets
+import hmac
+import re as _re_mod
+from pymongo import ReturnDocument
 import smtplib
 import bcrypt
 import jwt
@@ -303,6 +307,40 @@ def pick_status(project: Optional[dict], wanted: Optional[str] = None, category:
     if wanted in by_key:
         return by_key[wanted]
     return next((x for x in sts if x["category"] == category), sts[0])
+
+async def next_task_number(project_id: str) -> int:
+    """The next number in the project's task sequence (WEB-1, WEB-2, ...)."""
+    p = await db.projects.find_one_and_update({"project_id": project_id}, {"$inc": {"task_seq": 1}},
+                                              projection={"_id": 0, "task_seq": 1}, return_document=ReturnDocument.AFTER)
+    return p["task_seq"]
+
+async def insert_task(doc: dict) -> dict:
+    """Insert a new task with its project number. Every task is created through here."""
+    doc["number"] = await next_task_number(doc["project_id"])
+    await db.tasks.insert_one(dict(doc))
+    return doc
+
+async def backfill_task_numbers():
+    """Number tasks created before task keys existed, oldest first, per project."""
+    for pid in await db.tasks.distinct("project_id", {"number": {"$exists": False}}):
+        seq = (await db.projects.find_one({"project_id": pid}, {"_id": 0, "task_seq": 1}) or {}).get("task_seq") or 0
+        top = await db.tasks.find_one({"project_id": pid, "number": {"$exists": True}}, {"_id": 0, "number": 1}, sort=[("number", -1)])
+        seq = max(seq, top["number"] if top else 0)
+        async for t in db.tasks.find({"project_id": pid, "number": {"$exists": False}}, {"_id": 0, "task_id": 1}).sort("created_at", 1):
+            seq += 1
+            await db.tasks.update_one({"task_id": t["task_id"]}, {"$set": {"number": seq}})
+        await db.projects.update_one({"project_id": pid}, {"$set": {"task_seq": seq}})
+
+TASK_KEY_RE = _re_mod.compile(r"\b([A-Z][A-Z0-9]{0,9})-(\d{1,7})\b")
+
+async def find_task_by_key(org_id: str, key: str) -> Optional[dict]:
+    """A task by its key (WEB-12), also when it had that key before moving projects."""
+    m = TASK_KEY_RE.fullmatch(key.strip().upper())
+    if not m:
+        return None
+    project = await db.projects.find_one({"org_id": org_id, "key": {"$regex": f"^{m.group(1)}$", "$options": "i"}}, {"_id": 0, "project_id": 1})
+    task = project and await db.tasks.find_one({"org_id": org_id, "project_id": project["project_id"], "number": int(m.group(2))}, {"_id": 0})
+    return task or await db.tasks.find_one({"org_id": org_id, "former_keys": m.group(0)}, {"_id": 0})
 
 def clean_custom_values(project: dict, values: dict) -> dict:
     """Check values against the project's custom fields; None clears a value."""
@@ -1074,13 +1112,12 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "completed_at": now_utc().isoformat() if st["category"] == "done" else None,
         "parent_id": body.parent_id, "checklist": checklist,
     }
-    await db.tasks.insert_one(dict(doc))
-    doc.pop("_id", None)
+    await insert_task(doc)
     await log_activity(org_id, doc, user["user_id"], "created")
     if body.parent_id:
         await log_activity(org_id, parent, user["user_id"], "subtask_added", text=body.title)
     for title in (tpl or {}).get("subtasks") or []:
-        await db.tasks.insert_one({
+        await insert_task({
             **{k: doc[k] for k in ("org_id", "project_id", "sprint_id", "priority", "type", "created_by")},
             "task_id": new_id("tsk"), "title": title, "description": "",
             "status": pick_status(project, None, "todo")["key"], "status_category": pick_status(project, None, "todo")["category"],
@@ -1241,12 +1278,18 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
-    if moving:  # subtasks follow their parent
+    if moving:  # subtasks follow their parent; all get numbers in the new project, old keys keep working
+        old_key = (await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0, "key": 1}) or {}).get("key")
+        async def renumber(t):
+            keys = (t.get("former_keys") or []) + ([f"{old_key}-{t['number']}"] if old_key and t.get("number") else [])
+            await db.tasks.update_one({"task_id": t["task_id"]}, {"$set": {"number": await next_task_number(updates["project_id"]), "former_keys": keys}})
+        await renumber(task)
         async for sub in db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0}):
             sst = pick_status(target, sub.get("status"), status_category(sub))
             await db.tasks.update_one({"task_id": sub["task_id"]}, {"$set": {
                 "project_id": updates["project_id"], "sprint_id": updates["sprint_id"],
                 "status": sst["key"], "status_category": sst["category"], "custom_values": {}}})
+            await renumber(sub)
     updated = await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
     before = {**task, "assignee_ids": task_assignees(task), "tags": task.get("tags") or []}
     for f in ACTIVITY_FIELDS:
@@ -1329,11 +1372,11 @@ async def duplicate_task(org_id: str, task_id: str, user: dict = Depends(get_cur
         }
 
     doc = copy(src, f"{src['title']} (copy)", src.get("parent_id"))
-    await db.tasks.insert_one(dict(doc))
+    await insert_task(doc)
     if not src.get("parent_id"):
         subs = await db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0}).to_list(1000)
         for st in subs:
-            await db.tasks.insert_one(copy(st, st["title"], doc["task_id"]))
+            await insert_task(copy(st, st["title"], doc["task_id"]))
     doc.pop("_id", None)
     await log_activity(org_id, doc, user["user_id"], "duplicated", text=src["title"])
     return doc
@@ -2632,7 +2675,7 @@ async def _spawn_recurring():
                 "created_by": tpl.get("created_by"), "created_at": now_utc().isoformat(),
                 "updated_at": now_utc().isoformat(), "completed_at": None,
             }
-            await db.tasks.insert_one(dict(task_doc))
+            await insert_task(task_doc)
             next_start = _advance_date(next_start, tpl["frequency"])
         await db.recurring_tasks.update_one(
             {"recurring_id": tpl["recurring_id"]},
@@ -2662,6 +2705,178 @@ async def _send_due_reminders():
                 "activity": {"action": action, "when": when, "due": t["due_date"]},
                 "read": False, "created_at": now_utc().isoformat(),
             })
+
+# ----------------------
+# GitHub / GitLab: webhooks link commits, branches and pull/merge requests to tasks by key
+# ----------------------
+class IntegrationSettings(BaseModel):
+    enabled: Optional[bool] = None
+    auto_progress: Optional[bool] = None   # PR/MR opened: To Do -> first "active" status
+    auto_done: Optional[bool] = None       # "fixes KEY" merged / pushed to the default branch -> done
+
+CLOSING_RE = _re_mod.compile(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\b[\s:]+((?:[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}[\s,]*(?:and\s+)?)+)", _re_mod.I)
+
+def _integration_view(org: dict) -> dict:
+    i = org.get("integrations") or {}
+    return {"enabled": bool(i.get("enabled")), "has_secret": bool(i.get("secret")),
+            "auto_progress": i.get("auto_progress", True), "auto_done": i.get("auto_done", True)}
+
+async def _require_org_admin(org_id: str, user: dict):
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only owner or admin can manage integrations")
+
+@api.get("/orgs/{org_id}/integrations")
+async def get_integrations(org_id: str, user: dict = Depends(get_current_user)):
+    await _require_org_admin(org_id, user)
+    return _integration_view(await db.organizations.find_one({"org_id": org_id}, {"_id": 0}))
+
+@api.patch("/orgs/{org_id}/integrations")
+async def update_integrations(org_id: str, body: IntegrationSettings, user: dict = Depends(get_current_user)):
+    await _require_org_admin(org_id, user)
+    changes = {f"integrations.{k}": v for k, v in body.model_dump(exclude_none=True).items()}
+    if changes:
+        await db.organizations.update_one({"org_id": org_id}, {"$set": changes})
+    return _integration_view(await db.organizations.find_one({"org_id": org_id}, {"_id": 0}))
+
+@api.post("/orgs/{org_id}/integrations/secret")
+async def rotate_integration_secret(org_id: str, user: dict = Depends(get_current_user)):
+    """A new webhook secret, shown once. The old one stops working at once."""
+    await _require_org_admin(org_id, user)
+    secret = secrets.token_hex(24)
+    await db.organizations.update_one({"org_id": org_id}, {"$set": {"integrations.secret": secret}})
+    return {"secret": secret}
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/links")
+async def task_links(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    return await db.task_links.find({"org_id": org_id, "task_id": task_id}, {"_id": 0}).sort("at", -1).to_list(200)
+
+@api.get("/orgs/{org_id}/tasks/by-key/{key}")
+async def task_by_key(org_id: str, key: str, user: dict = Depends(get_current_user)):
+    task = await find_task_by_key(org_id, key)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return await require_task_access(org_id, task["task_id"], user)
+
+async def _set_status_by_integration(org_id: str, task: dict, category: str, actor: str):
+    """Move a task to its project's first status in `category`, recorded as done by GitHub/GitLab."""
+    project = await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0})
+    st = pick_status(project, None, category)
+    if st["key"] == task.get("status"):
+        return
+    changes = {"status": st["key"], "status_category": st["category"], "updated_at": now_utc().isoformat(),
+               "completed_at": now_utc().isoformat() if st["category"] == "done" else None}
+    await db.tasks.update_one({"task_id": task["task_id"]}, {"$set": changes})
+    await log_activity(org_id, {**task, **changes}, None, "updated", field="status", old=task.get("status"), new=st["key"], actor_name=actor)
+
+async def _link(org_id: str, keys, actor: str, **link):
+    """Store a link on every task named in `keys`; returns the tasks."""
+    found = []
+    for key in dict.fromkeys(k.upper() for k in keys):
+        task = await find_task_by_key(org_id, key)
+        if not task:
+            continue
+        found.append(task)
+        doc = {"org_id": org_id, "task_id": task["task_id"], **link, "at": link.get("at") or now_utc().isoformat()}
+        old = await db.task_links.find_one_and_update({"task_id": task["task_id"], "url": link["url"]}, {"$set": doc}, upsert=True)
+        if not old:
+            await log_activity(org_id, task, None, "linked", quiet=True, kind=link["kind"], text=link.get("title") or link["ref"], url=link["url"], actor_name=actor)
+    return found
+
+def _keys(*texts) -> list:
+    return ["-".join(m) for t in texts if t for m in TASK_KEY_RE.findall(t.upper())]
+
+def _closing_keys(*texts) -> set:
+    return {k for t in texts if t for m in CLOSING_RE.findall(t) for k in _keys(m)}
+
+async def _handle_push(org_id: str, cfg: dict, provider: str, repo: str, repo_url: str, branch: str, default_branch: str, commits: list):
+    actor = "GitHub" if provider == "github" else "GitLab"
+    tree = f"{repo_url}/tree/{branch}" if provider == "github" else f"{repo_url}/-/tree/{branch}"
+    if _keys(branch):
+        await _link(org_id, _keys(branch), actor, kind="branch", provider=provider, repo=repo, ref=branch, title=branch, url=tree, state="open")
+    for c in commits[:100]:
+        msg = c.get("message") or ""
+        tasks = await _link(org_id, _keys(msg, branch), actor, kind="commit", provider=provider, repo=repo, ref=c.get("id", "")[:12],
+                            title=msg.splitlines()[0][:200] if msg else "", url=c.get("url") or tree,
+                            author=(c.get("author") or {}).get("name"), at=c.get("timestamp"))
+        if cfg.get("auto_done", True) and branch == default_branch:
+            closing = {(await find_task_by_key(org_id, k) or {}).get("task_id") for k in _closing_keys(msg)}
+            for t in tasks:
+                if t["task_id"] in closing:
+                    await _set_status_by_integration(org_id, t, "done", actor)
+
+async def _handle_review(org_id: str, cfg: dict, provider: str, repo: str, number, title: str, body: str, url: str,
+                         branch: str, author: str, state: str):
+    """A pull request (GitHub) or merge request (GitLab). state: open, merged or closed."""
+    actor = "GitHub" if provider == "github" else "GitLab"
+    tasks = await _link(org_id, _keys(title, body, branch), actor, kind="pr", provider=provider, repo=repo, ref=str(number),
+                        title=(title or "")[:200], url=url, author=author, state=state)
+    closing = {(await find_task_by_key(org_id, k) or {}).get("task_id") for k in _closing_keys(title, body)}
+    for t in tasks:
+        if state == "open" and cfg.get("auto_progress", True) and status_category(t) == "todo":
+            await _set_status_by_integration(org_id, t, "active", actor)
+        elif state == "merged" and cfg.get("auto_done", True) and t["task_id"] in closing:
+            await _set_status_by_integration(org_id, t, "done", actor)
+
+async def _accept_delivery(org_id: str, delivery_id: str) -> bool:
+    try:
+        await db.webhook_deliveries.insert_one({"delivery_id": f"{org_id}:{delivery_id}", "at": now_utc()})
+        return True
+    except Exception:  # duplicate key: GitHub/GitLab retried a delivery we already handled
+        return False
+
+async def _integration_org(org_id: str) -> dict:
+    org = await db.organizations.find_one({"org_id": org_id}, {"_id": 0, "integrations": 1}) or {}
+    cfg = org.get("integrations") or {}
+    if not cfg.get("enabled") or not cfg.get("secret"):
+        raise HTTPException(status_code=404, detail="Integration is not enabled")
+    return cfg
+
+@app.post("/api/integrations/github/{org_id}")
+async def github_webhook(org_id: str, request: Request):
+    cfg = await _integration_org(org_id)
+    raw = await request.body()
+    expected = "sha256=" + hmac.new(cfg["secret"].encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, request.headers.get("X-Hub-Signature-256", "")):
+        raise HTTPException(status_code=401, detail="Bad signature")
+    event = request.headers.get("X-GitHub-Event", "")
+    if event == "ping":
+        return {"ok": True}
+    if not await _accept_delivery(org_id, request.headers.get("X-GitHub-Delivery") or hashlib.sha256(raw).hexdigest()):
+        return {"ok": True, "duplicate": True}
+    p = json.loads(raw)
+    repo = p.get("repository") or {}
+    if event == "push" and (p.get("ref") or "").startswith("refs/heads/"):
+        await _handle_push(org_id, cfg, "github", repo.get("full_name", ""), repo.get("html_url", ""), p["ref"][11:],
+                           repo.get("default_branch"), p.get("commits") or [])
+    elif event == "pull_request":
+        pr = p.get("pull_request") or {}
+        state = "merged" if pr.get("merged") else pr.get("state", "open")
+        await _handle_review(org_id, cfg, "github", repo.get("full_name", ""), pr.get("number"), pr.get("title"), pr.get("body"),
+                             pr.get("html_url", ""), (pr.get("head") or {}).get("ref"), (pr.get("user") or {}).get("login"), state)
+    return {"ok": True}
+
+@app.post("/api/integrations/gitlab/{org_id}")
+async def gitlab_webhook(org_id: str, request: Request):
+    cfg = await _integration_org(org_id)
+    if not hmac.compare_digest(cfg["secret"], request.headers.get("X-Gitlab-Token", "")):
+        raise HTTPException(status_code=401, detail="Bad token")
+    raw = await request.body()
+    if not await _accept_delivery(org_id, request.headers.get("X-Gitlab-Event-UUID") or hashlib.sha256(raw).hexdigest()):
+        return {"ok": True, "duplicate": True}
+    p = json.loads(raw)
+    event = request.headers.get("X-Gitlab-Event", "")
+    project = p.get("project") or {}
+    repo, repo_url = project.get("path_with_namespace", ""), project.get("web_url", "")
+    if event == "Push Hook" and (p.get("ref") or "").startswith("refs/heads/"):
+        await _handle_push(org_id, cfg, "gitlab", repo, repo_url, p["ref"][11:], project.get("default_branch"), p.get("commits") or [])
+    elif event == "Merge Request Hook":
+        mr = p.get("object_attributes") or {}
+        state = {"opened": "open", "merged": "merged"}.get(mr.get("state"), "closed")
+        await _handle_review(org_id, cfg, "gitlab", repo, mr.get("iid"), mr.get("title"), mr.get("description"),
+                             mr.get("url", ""), mr.get("source_branch"), (p.get("user") or {}).get("username"), state)
+    return {"ok": True}
 
 @app.post("/api/cron/due-reminders")
 async def cron_due_reminders(request: Request):
@@ -2717,6 +2932,12 @@ async def startup():
     await db.docs.create_index([("org_id", 1), ("project_id", 1)])
     await db.docs.create_index("task_ids")
     await db.doc_revisions.create_index([("doc_id", 1), ("at", -1)])
+    await db.tasks.create_index([("project_id", 1), ("number", 1)])
+    await db.tasks.create_index("former_keys", sparse=True)
+    await db.task_links.create_index([("task_id", 1), ("url", 1)], unique=True)
+    await db.webhook_deliveries.create_index("delivery_id", unique=True)
+    await db.webhook_deliveries.create_index("at", expireAfterSeconds=30 * 86400)
+    await backfill_task_numbers()
     async for t in db.tasks.find({"task_id": {"$in": await db.task_activity.distinct("task_id", {"project_id": {"$exists": False}})}},
                                  {"_id": 0, "task_id": 1, "project_id": 1, "title": 1}):
         await db.task_activity.update_many({"task_id": t["task_id"], "project_id": {"$exists": False}},
@@ -2770,7 +2991,7 @@ async def startup():
             ("Daily standup", "todo", "low", 0.5),
         ]
         for i, (title, status, prio, est) in enumerate(seed_tasks):
-            await db.tasks.insert_one({
+            await insert_task({
                 "task_id": new_id("tsk"), "org_id": org_id, "project_id": prj_id,
                 "title": title, "description": "", "status": status,
                 "priority": prio, "type": "task", "assignee_id": user_id,

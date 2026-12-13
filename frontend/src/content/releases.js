@@ -2,6 +2,16 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.13", date: "2026-12-13", title: "Nomor task dan integrasi GitHub/GitLab",
+    items: [
+      ["new", "Setiap task punya nomor per project, misalnya WEB-12. Task lama diberi nomor otomatis sesuai urutan dibuat."],
+      ["new", "Cari task dengan nomornya di Ctrl+K atau kotak Search tasks; link /tasks?key=WEB-12 membuka task itu."],
+      ["new", "Integrasi GitHub dan GitLab: commit, branch, dan pull/merge request yang menyebut WEB-12 tampil di bagian Development pada panel task."],
+      ["new", "Otomatis: pull/merge request dibuka memindahkan task To Do ke In Progress; \"Fixes WEB-12\" yang di-merge menandai task selesai."],
+      ["improved", "Task yang dipindah ke project lain mendapat nomor baru, dan nomor lamanya tetap bisa dipakai."],
+    ],
+  },
+  {
     version: "1.12", date: "2026-12-13", title: "Docs / wiki",
     items: [
       ["new", "Menu Docs: halaman dokumen per project dan untuk seluruh workspace, bisa bertingkat."],

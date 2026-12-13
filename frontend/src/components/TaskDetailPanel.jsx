@@ -18,10 +18,11 @@ import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
 import TagPicker from "@/components/TagPicker";
 import RichTextEditor from "@/components/RichTextEditor";
 import TaskAttachments from "@/components/TaskAttachments";
+import TaskDevLinks from "@/components/TaskDevLinks";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses } from "@/lib/tasks";
+import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
   CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock, PencilSimple,
@@ -288,7 +289,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
             <IconAction label="Back to tasks" onClick={() => navigate("/tasks")} data-testid="detail-back"><ArrowLeft size={16} /></IconAction>
           )}
           <div className="min-w-0 flex-1 text-xs text-slate-500 truncate ml-1">
-            <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 mr-1.5">{project?.key || "—"}</span>
+            <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 mr-1.5" data-testid="detail-key">{taskKey(t, projectMap) || project?.key || "—"}</span>
             {project?.name} <span className="mx-1">›</span> {sprint?.name || "Backlog"}
             {parent && (
               <>
@@ -431,6 +432,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
           </section>
 
           <TaskAttachments taskId={t.task_id} members={members} canEdit={canEdit} onChanged={loadActivity} />
+          <TaskDevLinks orgId={currentOrg.org_id} taskId={t.task_id} />
 
           {/* Dependencies */}
           <section data-testid="detail-dependencies">
@@ -599,7 +601,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                   const m = memberMap[a.user_id];
                   return (
                     <li key={a.activity_id} className="text-xs text-slate-600 flex gap-2">
-                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || "Someone"}</span> {describeActivity(a, { memberMap, sprintMap, projectMap, statusMap })}</span>
+                      <span className="flex-1"><span className="font-medium text-slate-800">{m?.name || m?.email || a.actor_name || "Someone"}</span> {describeActivity(a, { memberMap, sprintMap, projectMap, statusMap })}</span>
                       <span className="text-slate-400 shrink-0">{fmtDate(a.created_at)}</span>
                     </li>
                   );

@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { isDone, personName } from "@/lib/tasks";
+import { isDone, personName, taskKey } from "@/lib/tasks";
 
 const PAGES = [
   { to: "/my-work", label: "My Work", icon: Target },
@@ -58,11 +58,11 @@ export default function CommandPalette({ open, onOpenChange }) {
           {tasks.map((t) => {
             const p = projectMap[t.project_id];
             return (
-              <CommandItem key={t.task_id} value={`task ${t.task_id}`} keywords={[t.title, p?.key || "", ...(t.tags || [])]}
+              <CommandItem key={t.task_id} value={`task ${t.task_id}`} keywords={[t.title, taskKey(t, projectMap), ...(t.tags || [])]}
                 onSelect={() => go(`/tasks?task=${t.task_id}`)} data-testid={`command-task-${t.task_id}`}>
                 <CheckSquare className={`mr-2 ${isDone(t) ? "text-emerald-500" : "text-slate-400"}`} />
                 <span className={`flex-1 truncate ${isDone(t) ? "text-slate-400 line-through" : ""}`}>{t.title}</span>
-                {p && <span className="ml-2 text-[10px] font-mono text-slate-400">{p.key}</span>}
+                {p && <span className="ml-2 text-[10px] font-mono text-slate-400">{taskKey(t, projectMap) || p.key}</span>}
               </CommandItem>
             );
           })}

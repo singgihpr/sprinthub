@@ -34,6 +34,12 @@ export const assigneesOf = (t) => t.assignee_ids ?? (t.assignee_id ? [t.assignee
 export const initials = (m) => (m?.name || m?.email || "?").slice(0, 2).toUpperCase();
 export const personName = (m) => m?.name || m?.email || "a former member";
 
+// "WEB-12": the project key and the task's number in that project.
+export const taskKey = (t, projectMap) => {
+  const key = projectMap?.[t?.project_id]?.key;
+  return key && t?.number ? `${key}-${t.number}` : "";
+};
+
 const TAG_COLORS = [
   "bg-sky-100 text-sky-800", "bg-violet-100 text-violet-800", "bg-emerald-100 text-emerald-800",
   "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-teal-100 text-teal-800",
@@ -84,6 +90,7 @@ export function describeActivity(a, maps = {}) {
       return `changed a time entry${a.owner_id && a.owner_id !== a.user_id ? ` of ${personName(memberMap[a.owner_id])}` : ""}: ${parts.join(", ")}`;
     }
     case "deleted": return a.count ? `deleted this task and its ${a.count} subtask${a.count > 1 ? "s" : ""}` : "deleted this task";
+    case "linked": return `linked ${a.kind === "pr" ? "a pull/merge request" : `a ${a.kind}`} ${q(a.text)}`;
     case "doc_created": return `created doc ${q(a.doc_title)}`;
     case "doc_updated": return `edited doc ${q(a.doc_title)}`;
     case "doc_restored": return `restored an older version of doc ${q(a.doc_title)}`;

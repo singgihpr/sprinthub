@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UploadSimple, Trash } from "@phosphor-icons/react";
+import IntegrationSettings from "@/components/IntegrationSettings";
 
 export default function OrgSettingsDialog({ open, onOpenChange }) {
   const { currentOrg, switchOrg, reload } = useOrg();
@@ -80,7 +81,7 @@ export default function OrgSettingsDialog({ open, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Workspace settings</DialogTitle>
           <DialogDescription>Rename your workspace and upload a logo (resized to 256×256).</DialogDescription>
@@ -156,6 +157,7 @@ export default function OrgSettingsDialog({ open, onOpenChange }) {
               )}
             </div>
           </form>
+          {canEdit && <IntegrationSettings orgId={currentOrg.org_id} />}
         </div>
       </DialogContent>
     </Dialog>
