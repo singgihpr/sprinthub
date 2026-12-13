@@ -333,11 +333,18 @@ def clean_custom_values(project: dict, values: dict) -> dict:
         out[fid] = v
     return out
 
+DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+
 class TimeEntryCreate(BaseModel):
     task_id: str
-    minutes: int
-    note: Optional[str] = ""
-    date: Optional[str] = None
+    minutes: int = Field(gt=0, le=24 * 60)
+    note: Optional[str] = Field("", max_length=500)
+    date: Optional[str] = Field(None, pattern=DATE_RE)
+
+class TimeEntryUpdate(BaseModel):
+    minutes: Optional[int] = Field(None, gt=0, le=24 * 60)
+    note: Optional[str] = Field(None, max_length=500)
+    date: Optional[str] = Field(None, pattern=DATE_RE)
 
 class CommentCreate(BaseModel):
     body: str = Field(..., min_length=1, max_length=5000)
@@ -1440,13 +1447,63 @@ async def create_time_entry(org_id: str, body: TimeEntryCreate, user: dict = Dep
         "entry_id": new_id("te"), "org_id": org_id,
         "task_id": body.task_id, "user_id": user["user_id"],
         "minutes": body.minutes, "note": body.note,
-        "date": body.date or now_utc().date().isoformat(),
+        "date": body.date or local_today().isoformat(),
         "created_at": now_utc().isoformat()
     }
     await db.time_entries.insert_one(dict(doc))
     await db.tasks.update_one({"task_id": body.task_id, "org_id": org_id}, {"$inc": {"logged_minutes": body.minutes}})
     doc.pop("_id", None)
     return doc
+
+async def _own_entry(org_id: str, entry_id: str, user: dict) -> dict:
+    """The entry, if the user logged it or is an owner/admin."""
+    m = await require_not_guest(org_id, user)
+    e = await db.time_entries.find_one({"entry_id": entry_id, "org_id": org_id}, {"_id": 0})
+    if not e:
+        raise HTTPException(status_code=404, detail="Time entry not found")
+    if e["user_id"] != user["user_id"] and m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only the person who logged this time or an admin can change it")
+    await require_task_access(org_id, e["task_id"], user)
+    return e
+
+@api.patch("/orgs/{org_id}/time-entries/{entry_id}")
+async def update_time_entry(org_id: str, entry_id: str, body: TimeEntryUpdate, user: dict = Depends(get_current_user)):
+    e = await _own_entry(org_id, entry_id, user)
+    changes = body.model_dump(exclude_none=True)
+    if changes:
+        await db.time_entries.update_one({"entry_id": entry_id}, {"$set": changes})
+        if "minutes" in changes:
+            await db.tasks.update_one({"task_id": e["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": changes["minutes"] - e["minutes"]}})
+    return {**e, **changes}
+
+@api.delete("/orgs/{org_id}/time-entries/{entry_id}")
+async def delete_time_entry(org_id: str, entry_id: str, user: dict = Depends(get_current_user)):
+    e = await _own_entry(org_id, entry_id, user)
+    await db.time_entries.delete_one({"entry_id": entry_id})
+    await db.tasks.update_one({"task_id": e["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": -e["minutes"]}})
+    return {"ok": True}
+
+async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
+    """Stop the user's running timer and save its time as an entry."""
+    t = await db.active_timers.find_one_and_delete({"org_id": org_id, "user_id": user_id}, {"_id": 0})
+    if not t:
+        return None
+    started = datetime.fromisoformat(t["started_at"])
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    minutes = max(1, int((now_utc() - started).total_seconds() // 60))
+    entry = {
+        "entry_id": new_id("te"), "org_id": org_id,
+        "task_id": t["task_id"], "user_id": user_id,
+        "minutes": minutes, "note": "Timer",
+        "date": started.astimezone(APP_TZ).date().isoformat(),
+        "created_at": now_utc().isoformat()
+    }
+    if await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 1}):  # task may be gone
+        await db.time_entries.insert_one(dict(entry))
+        await db.tasks.update_one({"task_id": t["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": minutes}})
+    entry.pop("_id", None)
+    return entry
 
 # active timer
 @api.get("/orgs/{org_id}/timer")
@@ -1463,7 +1520,11 @@ async def start_timer(org_id: str, request: Request, user: dict = Depends(get_cu
     if not task_id:
         raise HTTPException(status_code=400, detail="task_id required")
     await require_task_access(org_id, task_id, user)
-    await db.active_timers.delete_many({"org_id": org_id, "user_id": user["user_id"]})
+    running = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0})
+    if running and running["task_id"] == task_id:
+        return {**running, "stopped": None}  # already timing this task
+    # Switching tasks: save the time of the timer that was running.
+    stopped = await _finish_timer(org_id, user["user_id"])
     doc = {
         "timer_id": new_id("tmr"), "org_id": org_id,
         "user_id": user["user_id"], "task_id": task_id,
@@ -1471,29 +1532,14 @@ async def start_timer(org_id: str, request: Request, user: dict = Depends(get_cu
     }
     await db.active_timers.insert_one(dict(doc))
     doc.pop("_id", None)
-    return doc
+    return {**doc, "stopped": stopped}
 
 @api.post("/orgs/{org_id}/timer/stop")
 async def stop_timer(org_id: str, user: dict = Depends(get_current_user)):
     await ensure_member(org_id, user["user_id"])
-    t = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0})
-    if not t:
+    entry = await _finish_timer(org_id, user["user_id"])
+    if not entry:
         raise HTTPException(status_code=404, detail="No active timer")
-    started = datetime.fromisoformat(t["started_at"])
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
-    minutes = max(1, int((now_utc() - started).total_seconds() // 60))
-    entry = {
-        "entry_id": new_id("te"), "org_id": org_id,
-        "task_id": t["task_id"], "user_id": user["user_id"],
-        "minutes": minutes, "note": "Timer",
-        "date": now_utc().date().isoformat(),
-        "created_at": now_utc().isoformat()
-    }
-    await db.time_entries.insert_one(dict(entry))
-    await db.tasks.update_one({"task_id": t["task_id"], "org_id": org_id}, {"$inc": {"logged_minutes": minutes}})
-    await db.active_timers.delete_many({"org_id": org_id, "user_id": user["user_id"]})
-    entry.pop("_id", None)
     return entry
 
 # ----------------------

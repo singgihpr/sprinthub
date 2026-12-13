@@ -242,6 +242,27 @@ def main():
     assert [(i["text"], i["done"]) for i in new["checklist"]] == [("Blockers", False)], new["checklist"]
     owner.delete(f"{BASE}/orgs/{oid}/recurring/{rec['recurring_id']}")
 
+    # Time tracking: switching timers saves the first one; entries can be edited and deleted.
+    tA = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Timer A", "project_id": prj}).json()["task_id"]
+    tB = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Timer B", "project_id": prj}).json()["task_id"]
+    owner.post(f"{BASE}/orgs/{oid}/timer/start", json={"task_id": tA})
+    assert owner.post(f"{BASE}/orgs/{oid}/timer/start", json={"task_id": tA}).json()["stopped"] is None  # same task: keeps running
+    sw = owner.post(f"{BASE}/orgs/{oid}/timer/start", json={"task_id": tB}).json()
+    assert sw["task_id"] == tB and sw["stopped"]["task_id"] == tA and sw["stopped"]["minutes"] == 1, sw
+    tlist = lambda tid: owner.get(f"{BASE}/orgs/{oid}/time-entries", params={"task_id": tid}).json()
+    logged = lambda tid: next(t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["task_id"] == tid)["logged_minutes"]
+    assert len(tlist(tA)) == 1 and logged(tA) == 1
+    assert owner.post(f"{BASE}/orgs/{oid}/timer/stop").json()["task_id"] == tB
+    e = owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 90, "date": "2026-01-05"}).json()
+    assert e["date"] == "2026-01-05" and logged(tA) == 91
+    for bad in ({"minutes": 0}, {"minutes": -5}, {"date": "05/01/2026"}):
+        assert owner.post(f"{BASE}/orgs/{oid}/time-entries", json={"task_id": tA, "minutes": 10, **bad}).status_code == 422, bad
+    assert member.patch(f"{BASE}/orgs/{oid}/time-entries/{e['entry_id']}", json={"minutes": 5}).status_code == 403
+    assert owner.patch(f"{BASE}/orgs/{oid}/time-entries/{e['entry_id']}", json={"minutes": 30, "note": "fixed"}).json()["minutes"] == 30
+    assert logged(tA) == 31
+    assert owner.delete(f"{BASE}/orgs/{oid}/time-entries/{e['entry_id']}").is_success and logged(tA) == 1
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{tA}"); owner.delete(f"{BASE}/orgs/{oid}/tasks/{tB}")
+
     # Workspace activity log: who changed what, kept after the task is deleted.
     logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
     admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})

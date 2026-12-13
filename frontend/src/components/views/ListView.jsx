@@ -7,7 +7,8 @@ import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye, Lock } from "@ph
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
-import { assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
+import { toast } from "sonner";
+import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -28,8 +29,9 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, o
   const statusByKey = Object.fromEntries(statuses.map((x) => [x.key, x]));
 
   const startTimer = async (task) => {
-    await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
+    const { data } = await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
     window.dispatchEvent(new Event("timer-changed"));
+    if (data.stopped) { toast.success(timerSwitchedMessage(data)); reload(); }
   };
   const del = async (task) => {
     if (!window.confirm("Delete this task?")) return;

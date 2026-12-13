@@ -21,10 +21,10 @@ import TaskAttachments from "@/components/TaskAttachments";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses } from "@/lib/tasks";
+import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
-  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock,
+  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock, PencilSimple,
 } from "@phosphor-icons/react";
 
 const PRIORITY = ["low", "medium", "high", "urgent"].map((v) => ({ value: v, label: cap(v) }));
@@ -65,7 +65,8 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   const canEdit = currentOrg?.role !== "guest";
   const [t, setT] = useState(task);
   const [entries, setEntries] = useState([]);
-  const [log, setLog] = useState({ minutes: "", note: "" });
+  const [log, setLog] = useState({ duration: "", note: "", date: todayISO() });
+  const [editing, setEditing] = useState(null); // { entry_id, duration, note, date }
   const [activity, setActivity] = useState([]);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [newItem, setNewItem] = useState("");
@@ -141,9 +142,10 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   };
 
   const startTimer = async () => {
-    await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: t.task_id });
+    const { data } = await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: t.task_id });
     window.dispatchEvent(new Event("timer-changed"));
-    toast.success("Timer started");
+    toast.success(timerSwitchedMessage(data));
+    if (data.stopped) onChanged?.();
   };
   const copyLink = async () => {
     const url = `${window.location.origin}/tasks/${t.task_id}`;
@@ -176,11 +178,30 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   };
   const logTime = async (e) => {
     e.preventDefault();
-    const minutes = parseInt(log.minutes, 10);
-    if (!minutes || minutes <= 0) return;
-    await api.post(`/orgs/${currentOrg.org_id}/time-entries`, { task_id: t.task_id, minutes, note: log.note });
-    setLog({ minutes: "", note: "" });
+    const minutes = parseDuration(log.duration);
+    if (!minutes || minutes > 1440) { toast.error("Enter a time like 45m, 1h 30m or 1.5h (up to 24h)"); return; }
+    await api.post(`/orgs/${currentOrg.org_id}/time-entries`, { task_id: t.task_id, minutes, note: log.note, date: log.date || todayISO() });
+    setLog({ duration: "", note: "", date: todayISO() });
     setT({ ...t, logged_minutes: (t.logged_minutes || 0) + minutes });
+    loadEntries();
+    onChanged?.();
+  };
+  const canChangeEntry = (e) => canEdit && (e.user_id === user?.user_id || ["owner", "admin"].includes(currentOrg?.role));
+  const saveEntry = async (e) => {
+    e.preventDefault();
+    const minutes = parseDuration(editing.duration);
+    if (!minutes || minutes > 1440) { toast.error("Enter a time like 45m, 1h 30m or 1.5h (up to 24h)"); return; }
+    const old = entries.find((x) => x.entry_id === editing.entry_id);
+    await api.patch(`/orgs/${currentOrg.org_id}/time-entries/${editing.entry_id}`, { minutes, note: editing.note, date: editing.date });
+    setT({ ...t, logged_minutes: (t.logged_minutes || 0) + minutes - old.minutes });
+    setEditing(null);
+    loadEntries();
+    onChanged?.();
+  };
+  const deleteEntry = async (entry) => {
+    if (!window.confirm(`Delete ${fmtMin(entry.minutes)} logged on ${entry.date}?`)) return;
+    await api.delete(`/orgs/${currentOrg.org_id}/time-entries/${entry.entry_id}`);
+    setT({ ...t, logged_minutes: Math.max(0, (t.logged_minutes || 0) - entry.minutes) });
     loadEntries();
     onChanged?.();
   };
@@ -484,9 +505,10 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
               <Progress value={Math.min(100, (logged / estimateMin) * 100)} className={`h-2 ${logged > estimateMin ? "[&>div]:bg-red-500" : ""}`} />
             )}
             {canEdit && (
-              <form onSubmit={logTime} className="flex gap-2 mt-3">
-                <Input type="number" min="1" placeholder="Minutes" value={log.minutes} onChange={(e) => setLog({ ...log, minutes: e.target.value })} className="h-9 w-28" aria-label="Minutes" data-testid="detail-log-minutes" />
-                <Input placeholder="Note (optional)" value={log.note} onChange={(e) => setLog({ ...log, note: e.target.value })} className="h-9 flex-1" aria-label="Note" />
+              <form onSubmit={logTime} className="flex flex-wrap gap-2 mt-3">
+                <Input placeholder="1h 30m" value={log.duration} onChange={(e) => setLog({ ...log, duration: e.target.value })} className="h-9 w-24" aria-label="Time spent, e.g. 1h 30m" data-testid="detail-log-minutes" />
+                <Input type="date" value={log.date} max={todayISO()} onChange={(e) => setLog({ ...log, date: e.target.value })} className="h-9 w-36" aria-label="Date" data-testid="detail-log-date" />
+                <Input placeholder="Note (optional)" value={log.note} onChange={(e) => setLog({ ...log, note: e.target.value })} className="h-9 flex-1 min-w-32" aria-label="Note" />
                 <Button type="submit" variant="outline" className="h-9" data-testid="detail-log-btn">Log time</Button>
               </form>
             )}
@@ -494,12 +516,31 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
               <ul className="mt-3 divide-y divide-slate-100 border border-slate-200 rounded-md max-h-56 overflow-y-auto" data-testid="detail-entries">
                 {entries.map((e) => {
                   const m = memberMap[e.user_id];
+                  if (editing?.entry_id === e.entry_id) {
+                    return (
+                      <li key={e.entry_id} className="px-3 py-2">
+                        <form onSubmit={saveEntry} className="flex flex-wrap gap-2" data-testid="entry-edit-form">
+                          <Input value={editing.duration} onChange={(ev) => setEditing({ ...editing, duration: ev.target.value })} className="h-8 w-24" aria-label="Time spent" autoFocus />
+                          <Input type="date" value={editing.date} onChange={(ev) => setEditing({ ...editing, date: ev.target.value })} className="h-8 w-36" aria-label="Date" />
+                          <Input value={editing.note} onChange={(ev) => setEditing({ ...editing, note: ev.target.value })} placeholder="Note" className="h-8 flex-1 min-w-28" aria-label="Note" />
+                          <Button type="submit" size="sm" className="h-8">Save</Button>
+                          <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setEditing(null)}>Cancel</Button>
+                        </form>
+                      </li>
+                    );
+                  }
                   return (
-                    <li key={e.entry_id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <li key={e.entry_id} className="group flex items-center gap-3 px-3 py-2 text-sm">
                       <Avatar className="h-6 w-6"><AvatarImage src={m?.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{initials(m)}</AvatarFallback></Avatar>
                       <span className="text-slate-700 truncate flex-1">{m?.name || m?.email || "Unknown"}{e.note ? <span className="text-slate-500"> · {e.note}</span> : null}</span>
                       <span className="text-slate-500 shrink-0">{e.date}</span>
                       <span className="font-medium text-slate-900 w-16 text-right shrink-0">{fmtMin(e.minutes)}</span>
+                      {canChangeEntry(e) && (
+                        <span className="flex shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                          <IconAction label="Edit time" onClick={() => setEditing({ entry_id: e.entry_id, duration: fmtMin(e.minutes), note: e.note || "", date: e.date })} data-testid={`entry-edit-${e.entry_id}`}><PencilSimple size={14} /></IconAction>
+                          <IconAction label="Delete time" className="hover:text-red-600" onClick={() => deleteEntry(e)} data-testid={`entry-delete-${e.entry_id}`}><Trash size={14} /></IconAction>
+                        </span>
+                      )}
                     </li>
                   );
                 })}

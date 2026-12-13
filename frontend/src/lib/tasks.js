@@ -101,6 +101,25 @@ export function describeActivity(a, maps = {}) {
   }
 }
 
+// "1h 30m", "1.5h", "90m", "90" or "1:30" to minutes; null when it cannot be read.
+export function parseDuration(text) {
+  const s = String(text || "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return null;
+  let m = s.match(/^(\d+):([0-5]?\d)$/);
+  if (m) return +m[1] * 60 + +m[2] || null;
+  if (/^\d+$/.test(s)) return +s || null;
+  m = s.match(/^(?:(\d+(?:[.,]\d+)?)(?:h|j|jam))?(?:(\d+)(?:m|min|menit))?$/);
+  if (!m || (!m[1] && !m[2])) return null;
+  return Math.round(parseFloat((m[1] || "0").replace(",", ".")) * 60 + +(m[2] || 0)) || null;
+}
+
+// Today in the browser's time zone, as YYYY-MM-DD.
+export const todayISO = () => new Date().toLocaleDateString("en-CA");
+
+// Toast after starting a timer that replaced one still running.
+export const timerSwitchedMessage = (data) =>
+  data?.stopped ? `Timer started. ${Math.floor(data.stopped.minutes / 60)}h ${data.stopped.minutes % 60}m from the previous timer was saved.` : "Timer started";
+
 // A task is blocked while any task it waits on is not done.
 export const blockersOf = (t, taskMap) => (t.blocked_by || []).map((id) => taskMap[id]).filter((x) => x && !isDone(x));
 
