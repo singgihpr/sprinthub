@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
-import { Play, Trash, PencilSimple, CaretDown, FolderOpen, Eye, Lock } from "@phosphor-icons/react";
+import { Play, Trash, PencilSimple, CaretDown, CaretRight, FolderOpen, Eye, Lock } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
@@ -26,6 +26,12 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const [collapsed, setCollapsed] = useState({});
+  const [closedParents, setClosedParents] = useState(() => new Set()); // parents whose subtasks are folded (open by default)
+  const toggleParent = (id) => setClosedParents((prev) => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
   const [picked, setPicked] = useState(() => new Set()); // tasks ticked for bulk edit
   const selected = tasks.filter((t) => picked.has(t.task_id)); // only what is still shown
   const toggle = (ids, on) => setPicked((prev) => {
@@ -49,13 +55,30 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
     reload();
   };
 
-  const renderRow = (t, showProjectCol = true) => {
+  // A subtask sits under its parent when the parent is shown too; otherwise it stays a row of its own.
+  const renderRow = (t, showProjectCol = true, children = [], depth = 0) => {
+    const open = !closedParents.has(t.task_id);
+    return (
+      <React.Fragment key={t.task_id}>
+        {renderOne(t, showProjectCol, children, depth)}
+        {open && children.map((c) => renderOne(c, showProjectCol, [], depth + 1))}
+      </React.Fragment>
+    );
+  };
+
+  const renderOne = (t, showProjectCol, children, depth) => {
     const who = assigneesOf(t);
     const a = memberMap[who[0]];
     const logged = t.logged_minutes || 0;
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
-        <td className="px-4 py-3 font-medium text-slate-900">
+        <td className={`py-3 pr-4 font-medium text-slate-900 ${depth ? "pl-12" : "pl-4"}`}>
+          {children.length > 0 ? (
+            <button type="button" onClick={() => toggleParent(t.task_id)} className="mr-1.5 align-middle rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label={closedParents.has(t.task_id) ? "Show subtasks" : "Hide subtasks"} aria-expanded={!closedParents.has(t.task_id)} data-testid={`toggle-subtasks-${t.task_id}`}>
+              {closedParents.has(t.task_id) ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}
+            </button>
+          ) : depth > 0 && <span className="mr-1.5 text-slate-300" aria-hidden>↳</span>}
           {canEdit && (
             <Checkbox checked={picked.has(t.task_id)} onCheckedChange={(v) => toggle([t.task_id], v === true)}
               className="mr-3 align-middle" aria-label={`Select ${t.title}`} data-testid={`select-task-${t.task_id}`} />
@@ -69,7 +92,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               {subtasksOf(t.task_id).filter(isDone).length}/{subtasksOf(t.task_id).length} subtasks
             </Badge>
           )}
-          {t.parent_id && taskMap[t.parent_id] && (
+          {depth === 0 && t.parent_id && taskMap[t.parent_id] && (
             <div className="text-xs font-normal text-slate-500 mt-0.5 truncate">↳ {taskMap[t.parent_id].title}</div>
           )}
           {!isDone(t) && blockersOf(t, taskMap).length > 0 && (
@@ -123,8 +146,11 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
 
   const TaskTable = ({ rows, showProjectCol = true, groupId = "all", projectId }) => {
     const colCount = showProjectCol ? 8 : 7;
+    const shownIds = new Set(rows.map((t) => t.task_id));
+    const top = rows.filter((t) => !(t.parent_id && shownIds.has(t.parent_id)));
+    const childrenOf = (id) => rows.filter((t) => t.parent_id === id);
     const sections = statusFilter === "all"
-      ? [...new Set([...statuses.map((x) => x.key), ...rows.map((t) => t.status)])].filter((st) => rows.some((t) => t.status === st))
+      ? [...new Set([...statuses.map((x) => x.key), ...rows.map((t) => t.status)])].filter((st) => top.some((t) => t.status === st))
       : [null];
     return (
       <table className="w-full text-sm">
@@ -147,7 +173,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
                 <tr className="border-t border-slate-200 bg-slate-50/80" data-testid={`status-section-${st}`}>
                   <td colSpan={colCount} className="px-4 py-2">
                     {canEdit && (() => {
-                      const ids = rows.filter((t) => t.status === st).map((t) => t.task_id);
+                      const ids = top.filter((t) => t.status === st).map((t) => t.task_id);
                       const all = ids.every((id) => picked.has(id));
                       return <Checkbox checked={all ? true : ids.some((id) => picked.has(id)) ? "indeterminate" : false}
                         onCheckedChange={() => toggle(ids, !all)} className="mr-3 align-middle" aria-label="Select all in this status" data-testid={`select-section-${st}`} />;
@@ -156,11 +182,11 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
                       <span className="h-2 w-2 rounded-full" style={{ background: statusByKey[st]?.color || "#94A3B8" }} />
                       {statusByKey[st]?.label || st}
                     </span>
-                    <span className="ml-2 text-xs text-slate-400">{rows.filter((t) => t.status === st).length}</span>
+                    <span className="ml-2 text-xs text-slate-400">{top.filter((t) => t.status === st).length}</span>
                   </td>
                 </tr>
               )}
-              {(st ? rows.filter((t) => t.status === st) : rows).map((t) => renderRow(t, showProjectCol))}
+              {(st ? top.filter((t) => t.status === st) : top).map((t) => renderRow(t, showProjectCol, childrenOf(t.task_id)))}
               {newTask && (st || statusFilter !== "all") && (
                 <tr className="border-t border-slate-100">
                   <td colSpan={colCount} className="px-4 py-1.5">

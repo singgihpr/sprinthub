@@ -2,6 +2,14 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.18", date: "2026-12-13", title: "Subtask di bawah parent-nya",
+    items: [
+      ["improved", "List: subtask tampil menjorok di bawah parent task-nya, apa pun statusnya. Klik ▾/▸ di samping parent untuk melipat atau membuka subtask."],
+      ["improved", "Board: subtask tidak lagi menjadi kartu sendiri. Klik label \"x/y subtasks\" di kartu parent untuk melihat subtask-nya, lalu klik subtask untuk membuka panelnya."],
+      ["improved", "Jika parent tersembunyi oleh filter, subtask tetap tampil sendiri dengan keterangan \"↳ nama parent\"."],
+    ],
+  },
+  {
     version: "1.17", date: "2026-12-13", title: "Leaderboard pencapaian",
     items: [
       ["new", "Menu Leaderboard: peringkat anggota berdasarkan poin dari task selesai, ketepatan waktu, dan jam tercatat dalam periode yang dipilih."],

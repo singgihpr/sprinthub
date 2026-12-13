@@ -58,8 +58,8 @@ export const GUIDE = [
     id: "tasks-views", title: "Tasks: tampilan", path: "/tasks",
     intro: "Menu Tasks menampilkan task dalam lima tampilan.",
     steps: [
-      "List: tabel task per status. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan.",
-      "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status.",
+      "List: tabel task per status. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
+      "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status. Klik label \"x/y subtasks\" di kartu untuk melihat subtask-nya.",
       "Gantt: garis waktu dari start date sampai due date, dengan panah dependency.",
       "Calendar: task pada due date-nya. Geser task ke hari lain untuk mengubah due date; start date ikut bergeser.",
       "Workload: beban kerja per orang.",

@@ -130,6 +130,10 @@ MODULES = [
     ]),
     ("TV", "Tasks - Views", [
         ("List", "Tampilan List per status", ANY, "Ada task", "1. Tasks > List", "-", "Task dikelompokkan per section status dengan jumlahnya", H, POS),
+        ("List", "Subtask di bawah parent", ANY, "Parent dengan 2 subtask beda status", "1. Tasks > List", "-", "Subtask tampil menjorok di bawah parent dengan status masing-masing; tidak muncul lagi di section status lain", H, POS),
+        ("List", "Lipat subtask", ANY, "Parent dengan subtask", "1. Klik ▾ di samping parent\n2. Klik ▸ lagi", "-", "Subtask tersembunyi lalu tampil kembali", M, POS),
+        ("List", "Parent tersaring", ANY, "Parent To Do, subtask Done", "1. Filter status Done", "-", "Subtask tampil sendiri dengan keterangan \"↳ nama parent\"", M, NEG),
+        ("Board", "Subtask di kartu parent", ANY, "Parent dengan 2 subtask, 1 selesai", "1. Tasks > Board\n2. Klik \"1/2 subtasks\" di kartu parent\n3. Klik salah satu subtask", "-", "Tidak ada kartu subtask terpisah; daftar subtask tampil di kartu; panel subtask terbuka", H, POS),
         ("List", "Group by project", ANY, "-", "1. Pilih \"Group by project\"", "-", "Task dikelompokkan per project; bisa collapse", M, POS),
         ("List", "Group by tag", ANY, "Task bertag", "1. Pilih \"Group by tag\"", "-", "Satu grup per tag; task tanpa tag di grup sendiri", M, POS),
         ("Board", "Pindah status dengan drag", MEM, "-", "1. Board\n2. Geser kartu ke kolom lain", "-", "Status task berubah; tercatat di activity", H, POS),
