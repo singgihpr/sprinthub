@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckSquare, FolderOpen, Rocket, User, Plus, House, ListChecks, Timer, ChartBar, ClockCounterClockwise, Tray, Question, Target } from "@phosphor-icons/react";
+import { CheckSquare, FolderOpen, Rocket, User, Plus, House, ListChecks, Timer, ChartBar, ClockCounterClockwise, Tray, Question, Target, FileText, BookOpen } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -12,6 +12,7 @@ const PAGES = [
   { to: "/inbox", label: "Inbox", icon: Tray },
   { to: "/dashboard", label: "Dashboard", icon: House },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
+  { to: "/docs", label: "Docs", icon: BookOpen },
   { to: "/timesheet", label: "Timesheet", icon: Timer, hide: ["guest"] },
   { to: "/activity", label: "Activity Log", icon: ClockCounterClockwise, only: ["owner", "admin", "manager"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar, hide: ["guest"] },
@@ -23,6 +24,7 @@ export default function CommandPalette({ open, onOpenChange }) {
   const { currentOrg } = useOrg();
   const navigate = useNavigate();
   const [data, setData] = useState({ tasks: [], projects: [], sprints: [], members: [] });
+  const [docs, setDocs] = useState([]);
   const role = currentOrg?.role;
 
   useEffect(() => {
@@ -31,6 +33,7 @@ export default function CommandPalette({ open, onOpenChange }) {
     Promise.all([api.get(`${base}/tasks`), api.get(`${base}/projects`), api.get(`${base}/sprints`), api.get(`${base}/members`)])
       .then(([t, p, s, m]) => setData({ tasks: t.data, projects: p.data, sprints: s.data, members: m.data }))
       .catch(() => {});
+    api.get(`${base}/docs`).then(({ data }) => setDocs(data)).catch(() => {});
   }, [open, currentOrg]);
 
   const go = (to) => { onOpenChange(false); navigate(to); };
@@ -63,6 +66,15 @@ export default function CommandPalette({ open, onOpenChange }) {
               </CommandItem>
             );
           })}
+        </CommandGroup>
+        <CommandGroup heading="Docs">
+          {docs.slice(0, 300).map((d) => (
+            <CommandItem key={d.doc_id} value={`doc ${d.doc_id}`} keywords={[d.title, projectMap[d.project_id]?.name || "workspace"]}
+              onSelect={() => go(`/docs/${d.doc_id}`)} data-testid={`command-doc-${d.doc_id}`}>
+              <FileText className="mr-2 text-slate-400" /> <span className="flex-1 truncate">{d.title}</span>
+              <span className="ml-2 text-[10px] text-slate-400">{projectMap[d.project_id]?.key || "Workspace"}</span>
+            </CommandItem>
+          ))}
         </CommandGroup>
         <CommandGroup heading="Projects">
           {data.projects.map((p) => (

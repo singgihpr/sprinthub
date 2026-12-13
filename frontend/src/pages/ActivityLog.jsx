@@ -92,6 +92,7 @@ export default function ActivityLog() {
                           {a.task_id && (a.task_exists
                             ? <Link to={`/tasks/${a.task_id}`} className="text-indigo-600 hover:underline truncate max-w-xs">{a.task_title || "Untitled task"}</Link>
                             : <span className="line-through truncate max-w-xs" title="This task was deleted">{a.task_title || "Deleted task"}</span>)}
+                          {a.doc_id && a.action !== "doc_deleted" && <Link to={`/docs/${a.doc_id}`} className="text-indigo-600 hover:underline truncate max-w-xs">{a.doc_title || "Doc"}</Link>}
                           {(project?.name || a.project_name) && <span>· {project?.name || a.project_name}</span>}
                         </p>
                       </div>

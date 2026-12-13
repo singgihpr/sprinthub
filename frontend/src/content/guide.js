@@ -125,6 +125,24 @@ export const GUIDE = [
     ],
   },
   {
+    id: "docs", title: "Docs / wiki", path: "/docs",
+    intro: "Tempat catatan meeting, spesifikasi, SOP, dan dokumen tim lain. Dokumen bisa milik satu project atau seluruh workspace.",
+    steps: [
+      "Buka menu Docs, atau klik \"Docs\" di kartu project.",
+      "Klik \"New doc\", pilih template (Blank, Meeting notes, Spesifikasi, SOP), lokasi (Workspace atau project), dan parent page bila ingin menjadikannya sub-halaman.",
+      "Tulis isi dokumen. Perubahan tersimpan otomatis saat Anda klik di luar editor; status \"Saved\" muncul di kanan atas.",
+      "Ubah Location atau Parent page untuk memindahkan dokumen. Sub-halaman ikut pindah.",
+      "Tautkan task lewat \"Link a task…\". Dokumen itu lalu tampil di panel task.",
+      "Klik History untuk melihat 50 versi terakhir dan mengembalikan versi lama dengan Restore.",
+      "Aktifkan \"Visible to guests of this project\" agar guest/klien project itu bisa membaca dokumen.",
+    ],
+    tips: [
+      "Dokumen workspace terlihat oleh semua anggota kecuali guest. Dokumen project terlihat oleh anggota project.",
+      "Jika orang lain mengubah dokumen yang sama, Anda diberi pilihan Reload (ambil versi mereka) atau Overwrite.",
+      "Menghapus dokumen memindahkan sub-halamannya naik satu tingkat.",
+    ],
+  },
+  {
     id: "projects", title: "Projects", path: "/projects",
     intro: "Project mengelompokkan task, anggota, status, dan field kustom.",
     steps: [

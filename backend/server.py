@@ -824,6 +824,10 @@ async def delete_project(org_id: str, project_id: str, user: dict = Depends(get_
         await db.comments.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
         await db.active_timers.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
         await delete_attachments(org_id, task_ids)
+    doc_ids = [d["doc_id"] async for d in db.docs.find({"org_id": org_id, "project_id": project_id}, {"_id": 0, "doc_id": 1})]
+    if doc_ids:
+        await db.docs.delete_many({"doc_id": {"$in": doc_ids}})
+        await db.doc_revisions.delete_many({"doc_id": {"$in": doc_ids}})
     await db.projects.delete_one({"project_id": project_id, "org_id": org_id})
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "project_id": project_id,
@@ -1862,6 +1866,188 @@ async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "p
 import re as _re
 MENTION_RE = _re.compile(r"@([\w.+-]+@[\w-]+\.[\w.-]+)")
 
+@api.get("/orgs/{org_id}/docs/test-scenarios")
+async def download_test_scenarios(org_id: str, user: dict = Depends(get_current_user)):
+    """The manual test scenario workbook, built from test_scenarios.py of the running release."""
+    await require_not_guest(org_id, user)
+    buf = io.BytesIO()
+    test_scenarios.build(buf)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="SprintHub-Test-Scenarios.xlsx"', "Cache-Control": "no-store"})  # before /docs/{doc_id}, which would match it
+
+# ----------------------
+# Docs / wiki: pages per project (or for the whole workspace), nested, with revisions
+# ----------------------
+class DocIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field("Untitled", max_length=200)
+    project_id: Optional[str] = None   # None: a workspace doc
+    parent_id: Optional[str] = None
+    template: Optional[str] = Field(None, max_length=40)
+    body: str = Field("", max_length=1_000_000)
+    guest_visible: bool = False
+
+class DocPatch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: Optional[str] = Field(None, max_length=200)
+    body: Optional[str] = Field(None, max_length=1_000_000)
+    project_id: Optional[str] = None     # "" moves it to the workspace
+    parent_id: Optional[str] = None      # "" makes it top level
+    guest_visible: Optional[bool] = None
+    task_ids: Optional[List[str]] = Field(None, max_length=100)
+    base_updated_at: Optional[str] = None  # the version the editor started from; stale = 409
+
+DOC_LIST_FIELDS = {"_id": 0, "body": 0}
+REVISIONS_KEPT = 50
+
+async def _doc_access(org_id: str, user: dict):
+    """(membership, project ids the user may see or None for all)."""
+    m = await ensure_member(org_id, user["user_id"])
+    return m, await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+
+def _can_read_doc(doc: dict, m: dict, allowed) -> bool:
+    pid = doc.get("project_id")
+    if m["role"] == "guest":
+        return bool(pid and doc.get("guest_visible") and (allowed is None or pid in allowed))
+    return pid is None or allowed is None or pid in allowed
+
+async def _get_doc(org_id: str, doc_id: str, user: dict, write: bool = False):
+    m, allowed = await _doc_access(org_id, user)
+    doc = await db.docs.find_one({"doc_id": doc_id, "org_id": org_id}, {"_id": 0})
+    if not doc or not _can_read_doc(doc, m, allowed):
+        raise HTTPException(status_code=404, detail="Doc not found")
+    if write and m["role"] == "guest":
+        raise HTTPException(status_code=403, detail="Guests have read-only access")
+    return doc, m, allowed
+
+async def _log_doc(org_id: str, doc: dict, user_id: str, action: str):
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "doc_id": doc["doc_id"],
+        "doc_title": doc.get("title"), "project_id": doc.get("project_id"),
+        "user_id": user_id, "action": action, "created_at": now_utc().isoformat(),
+    })
+
+async def _save_revision(doc: dict, user_id: str) -> bool:
+    """Snapshot the doc. Saves by the same person within 10 minutes fold into one revision.
+    Returns True when a new revision was started."""
+    now = now_utc()
+    last = await db.doc_revisions.find_one({"doc_id": doc["doc_id"]}, {"_id": 0}, sort=[("at", -1)])
+    snap = {"title": doc["title"], "body": doc["body"], "at": now.isoformat()}
+    if last and last["by"] == user_id and now - datetime.fromisoformat(last["at"]) < timedelta(minutes=10):
+        await db.doc_revisions.update_one({"revision_id": last["revision_id"]}, {"$set": snap})
+        return False
+    await db.doc_revisions.insert_one({"revision_id": new_id("rev"), "doc_id": doc["doc_id"], "by": user_id, **snap})
+    old = await db.doc_revisions.find({"doc_id": doc["doc_id"]}, {"_id": 0, "revision_id": 1}).sort("at", -1).skip(REVISIONS_KEPT).to_list(1000)
+    if old:
+        await db.doc_revisions.delete_many({"revision_id": {"$in": [r["revision_id"] for r in old]}})
+    return True
+
+async def _check_doc_place(org_id: str, project_id, parent_id, user: dict, doc_id: Optional[str] = None):
+    if project_id:
+        await require_project_access(org_id, project_id, user)
+    if parent_id:
+        parent = await db.docs.find_one({"doc_id": parent_id, "org_id": org_id}, {"_id": 0, "project_id": 1, "parent_id": 1})
+        if not parent or parent.get("project_id") != project_id:
+            raise HTTPException(status_code=400, detail="The parent doc must be in the same project")
+        cur = parent_id  # no loops: the new parent may not sit under this doc
+        while cur and doc_id:
+            if cur == doc_id:
+                raise HTTPException(status_code=400, detail="A doc cannot be moved under itself")
+            p = await db.docs.find_one({"doc_id": cur}, {"_id": 0, "parent_id": 1})
+            cur = p and p.get("parent_id")
+
+@api.get("/orgs/{org_id}/docs")
+async def list_docs(org_id: str, task_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+    m, allowed = await _doc_access(org_id, user)
+    q = {"org_id": org_id}
+    if task_id:
+        q["task_ids"] = task_id
+    docs = await db.docs.find(q, DOC_LIST_FIELDS).sort("title", 1).to_list(5000)
+    return [d for d in docs if _can_read_doc(d, m, allowed)]
+
+@api.post("/orgs/{org_id}/docs")
+async def create_doc(org_id: str, body: DocIn, user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    await _check_doc_place(org_id, body.project_id, body.parent_id, user)
+    now = now_utc().isoformat()
+    doc = {"doc_id": new_id("doc"), "org_id": org_id, **body.model_dump(), "title": body.title or "Untitled",
+           "task_ids": [], "created_by": user["user_id"], "updated_by": user["user_id"], "created_at": now, "updated_at": now}
+    await db.docs.insert_one(dict(doc))
+    doc.pop("_id", None)
+    await _save_revision(doc, user["user_id"])
+    await _log_doc(org_id, doc, user["user_id"], "doc_created")
+    return doc
+
+@api.get("/orgs/{org_id}/docs/{doc_id}")
+async def get_doc(org_id: str, doc_id: str, user: dict = Depends(get_current_user)):
+    doc, _, _ = await _get_doc(org_id, doc_id, user)
+    return doc
+
+@api.patch("/orgs/{org_id}/docs/{doc_id}")
+async def update_doc(org_id: str, doc_id: str, body: DocPatch, user: dict = Depends(get_current_user)):
+    doc, _, _ = await _get_doc(org_id, doc_id, user, write=True)
+    changes = body.model_dump(exclude_none=True, exclude={"base_updated_at"})
+    content = {k for k in ("title", "body") if k in changes and changes[k] != doc.get(k)}
+    if content and body.base_updated_at and body.base_updated_at != doc["updated_at"]:
+        raise HTTPException(status_code=409, detail="This doc was changed by someone else. Reload to see their version.")
+    if "title" in changes:
+        changes["title"] = changes["title"] or "Untitled"
+    if "project_id" in changes or "parent_id" in changes:
+        pid = changes.get("project_id", doc.get("project_id")) or None
+        parent = changes.get("parent_id", doc.get("parent_id")) or None
+        if pid != doc.get("project_id") and "parent_id" not in changes:
+            parent = None  # a moved doc leaves its old parent
+        await _check_doc_place(org_id, pid, parent, user, doc_id)
+        changes["project_id"], changes["parent_id"] = pid, parent
+        if pid != doc.get("project_id"):  # sub-docs move along
+            ids, frontier = [], [doc_id]
+            while frontier:
+                kids = [d["doc_id"] async for d in db.docs.find({"parent_id": {"$in": frontier}}, {"_id": 0, "doc_id": 1})]
+                ids += kids
+                frontier = kids
+            if ids:
+                await db.docs.update_many({"doc_id": {"$in": ids}}, {"$set": {"project_id": pid}})
+    if "task_ids" in changes:
+        wanted = list(dict.fromkeys(changes["task_ids"]))
+        found = {t["task_id"] async for t in db.tasks.find({"org_id": org_id, "task_id": {"$in": wanted}}, {"_id": 0, "task_id": 1})}
+        changes["task_ids"] = [t for t in wanted if t in found]
+    if not changes:
+        return doc
+    changes.update(updated_by=user["user_id"], updated_at=now_utc().isoformat())
+    await db.docs.update_one({"doc_id": doc_id}, {"$set": changes})
+    doc.update(changes)
+    if content and await _save_revision(doc, user["user_id"]):
+        await _log_doc(org_id, doc, user["user_id"], "doc_updated")
+    return doc
+
+@api.delete("/orgs/{org_id}/docs/{doc_id}")
+async def delete_doc(org_id: str, doc_id: str, user: dict = Depends(get_current_user)):
+    doc, _, _ = await _get_doc(org_id, doc_id, user, write=True)
+    await db.docs.update_many({"parent_id": doc_id}, {"$set": {"parent_id": doc.get("parent_id")}})  # children move up
+    await db.docs.delete_one({"doc_id": doc_id})
+    await db.doc_revisions.delete_many({"doc_id": doc_id})
+    await _log_doc(org_id, doc, user["user_id"], "doc_deleted")
+    return {"ok": True}
+
+@api.get("/orgs/{org_id}/docs/{doc_id}/revisions")
+async def doc_revisions(org_id: str, doc_id: str, user: dict = Depends(get_current_user)):
+    await _get_doc(org_id, doc_id, user, write=True)
+    return await db.doc_revisions.find({"doc_id": doc_id}, {"_id": 0}).sort("at", -1).to_list(REVISIONS_KEPT)
+
+@api.post("/orgs/{org_id}/docs/{doc_id}/restore/{revision_id}")
+async def restore_doc(org_id: str, doc_id: str, revision_id: str, user: dict = Depends(get_current_user)):
+    doc, _, _ = await _get_doc(org_id, doc_id, user, write=True)
+    rev = await db.doc_revisions.find_one({"revision_id": revision_id, "doc_id": doc_id}, {"_id": 0})
+    if not rev:
+        raise HTTPException(status_code=404, detail="Revision not found")
+    changes = {"title": rev["title"], "body": rev["body"], "updated_by": user["user_id"], "updated_at": now_utc().isoformat()}
+    await db.docs.update_one({"doc_id": doc_id}, {"$set": changes})
+    doc.update(changes)
+    await db.doc_revisions.insert_one({"revision_id": new_id("rev"), "doc_id": doc_id, "by": user["user_id"],
+                                       "title": doc["title"], "body": doc["body"], "at": changes["updated_at"]})
+    await _log_doc(org_id, doc, user["user_id"], "doc_restored")
+    return doc
+
 # ----------------------
 # Saved views of the Tasks page: private to their owner, or shared with the workspace
 # ----------------------
@@ -1927,15 +2113,6 @@ async def delete_view(org_id: str, view_id: str, user: dict = Depends(get_curren
     await _own_view(org_id, view_id, user)
     await db.saved_views.delete_one({"view_id": view_id})
     return {"ok": True}
-
-@api.get("/orgs/{org_id}/docs/test-scenarios")
-async def download_test_scenarios(org_id: str, user: dict = Depends(get_current_user)):
-    """The manual test scenario workbook, built from test_scenarios.py of the running release."""
-    await require_not_guest(org_id, user)
-    buf = io.BytesIO()
-    test_scenarios.build(buf)
-    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="SprintHub-Test-Scenarios.xlsx"', "Cache-Control": "no-store"})
 
 @api.get("/orgs/{org_id}/my-comments")
 async def my_assigned_comments(org_id: str, user: dict = Depends(get_current_user)):
@@ -2537,6 +2714,9 @@ async def startup():
     await db.notifications.create_index([("org_id", 1), ("user_id", 1), ("created_at", -1)])
     await db.notifications.create_index("reminder_key", sparse=True)
     await db.saved_views.create_index([("org_id", 1), ("owner_id", 1)])
+    await db.docs.create_index([("org_id", 1), ("project_id", 1)])
+    await db.docs.create_index("task_ids")
+    await db.doc_revisions.create_index([("doc_id", 1), ("at", -1)])
     async for t in db.tasks.find({"task_id": {"$in": await db.task_activity.distinct("task_id", {"project_id": {"$exists": False}})}},
                                  {"_id": 0, "task_id": 1, "project_id": 1, "title": 1}):
         await db.task_activity.update_many({"task_id": t["task_id"], "project_id": {"$exists": False}},

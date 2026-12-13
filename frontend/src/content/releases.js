@@ -2,6 +2,17 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.12", date: "2026-12-13", title: "Docs / wiki",
+    items: [
+      ["new", "Menu Docs: halaman dokumen per project dan untuk seluruh workspace, bisa bertingkat."],
+      ["new", "Template Meeting notes, Spesifikasi, dan SOP."],
+      ["new", "Riwayat versi dengan tombol Restore, dan peringatan bila dokumen diubah orang lain bersamaan."],
+      ["new", "Tautkan dokumen ke task; dokumen tertaut tampil di panel task."],
+      ["new", "Guest hanya bisa membaca dokumen yang ditandai \"Visible to guests\"."],
+      ["improved", "Dokumen bisa dicari lewat Ctrl+K dan tercatat di Activity Log."],
+    ],
+  },
+  {
     version: "1.11", date: "2026-12-13", title: "Download test skenario",
     items: [
       ["new", "Tombol \"Download test skenario (.xlsx)\" di Help untuk semua role kecuali guest. File selalu sesuai versi yang sedang live."],

@@ -8,7 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FolderOpen, Plus, PencilSimple, FunnelSimple } from "@phosphor-icons/react";
+import { FolderOpen, Plus, PencilSimple, FunnelSimple, BookOpen } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
 import ProjectDialog from "@/components/ProjectDialog";
 
 const STATUS_STYLES = {
@@ -99,7 +100,10 @@ export default function Projects() {
             </div>
             <h3 className="font-display font-semibold text-lg mt-4">{p.name}</h3>
             <p className="text-sm text-slate-500 mt-1 line-clamp-2 flex-1">{p.description || "No description"}</p>
-            <div className="mt-4 pt-4 border-t border-slate-100 flex justify-end">
+            <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+              <Link to={`/docs?project=${p.project_id}`} className="inline-flex items-center gap-1.5 text-sm text-indigo-600 hover:underline" data-testid={`project-docs-${p.project_id}`}>
+                <BookOpen size={14} /> Docs
+              </Link>
               {canManage ? (
                 <Button variant="outline" size="sm" className="gap-2" onClick={() => setEditDialog({ open: true, project: p })} data-testid={`edit-project-${p.project_id}`}>
                   <PencilSimple size={14} /> Edit

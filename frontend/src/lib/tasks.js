@@ -84,6 +84,10 @@ export function describeActivity(a, maps = {}) {
       return `changed a time entry${a.owner_id && a.owner_id !== a.user_id ? ` of ${personName(memberMap[a.owner_id])}` : ""}: ${parts.join(", ")}`;
     }
     case "deleted": return a.count ? `deleted this task and its ${a.count} subtask${a.count > 1 ? "s" : ""}` : "deleted this task";
+    case "doc_created": return `created doc ${q(a.doc_title)}`;
+    case "doc_updated": return `edited doc ${q(a.doc_title)}`;
+    case "doc_restored": return `restored an older version of doc ${q(a.doc_title)}`;
+    case "doc_deleted": return `deleted doc ${q(a.doc_title)}`;
     case "project_deleted": return `deleted project ${q(a.project_name)} and its ${a.count} task${a.count === 1 ? "" : "s"}`;
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
     case "commented": return `commented: ${q(a.text)}`;

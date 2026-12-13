@@ -21,6 +21,7 @@ import Timesheet from "@/pages/Timesheet";
 import MyWork from "@/pages/MyWork";
 import Inbox from "@/pages/Inbox";
 import Help from "@/pages/Help";
+import Docs from "@/pages/Docs";
 import Profile from "@/pages/Profile";
 import Analytics from "@/pages/Analytics";
 
@@ -61,6 +62,8 @@ function AppRoutes() {
         <Route path="my-work" element={<MyWork />} />
         <Route path="inbox" element={<Inbox />} />
         <Route path="help" element={<Help />} />
+        <Route path="docs" element={<Docs />} />
+        <Route path="docs/:docId" element={<Docs />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="profile" element={<Profile />} />
       </Route>

@@ -68,6 +68,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   const [log, setLog] = useState({ duration: "", note: "", date: todayISO() });
   const [editing, setEditing] = useState(null); // { entry_id, duration, note, date }
   const [activity, setActivity] = useState([]);
+  const [linkedDocs, setLinkedDocs] = useState([]);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [newItem, setNewItem] = useState("");
   const [newSubtask, setNewSubtask] = useState("");
@@ -91,6 +92,10 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   }, [task?.task_id, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { loadEntries(); loadActivity(); setShowAllActivity(false); }, [loadEntries, loadActivity]);
+  useEffect(() => {
+    if (!task || !currentOrg) return;
+    api.get(`/orgs/${currentOrg.org_id}/docs`, { params: { task_id: task.task_id } }).then(({ data }) => setLinkedDocs(data)).catch(() => setLinkedDocs([]));
+  }, [task?.task_id, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keyboard: J / K open the next / previous task of the list, E edits the title.
   useEffect(() => {
@@ -403,6 +408,13 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                 <PeoplePicker value={t.watcher_ids || []} onChange={(ids) => save({ watcher_ids: ids })} members={members} placeholder="No watchers" data-testid="detail-watchers" />
               </Field>
             </fieldset>
+            {linkedDocs.length > 0 && (
+              <Field label="Docs">
+                <span className="flex flex-wrap gap-x-3 gap-y-1 text-sm" data-testid="detail-docs">
+                  {linkedDocs.map((d) => <a key={d.doc_id} href={`/docs/${d.doc_id}`} onClick={(e) => { e.preventDefault(); navigate(`/docs/${d.doc_id}`); }} className="text-indigo-600 hover:underline">{d.title}</a>)}
+                </span>
+              </Field>
+            )}
             {t.recurring_id && t.repeat && t.repeat !== "none" && (
               <Field label="Repeats">
                 <span className="text-sm text-slate-700 inline-flex items-center gap-1.5"><ArrowsClockwise size={14} /> {cap(t.repeat)}</span>

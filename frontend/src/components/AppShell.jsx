@@ -12,7 +12,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle, BookOpen,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
@@ -44,6 +44,7 @@ const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: House },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderOpen },
+  { to: "/docs", label: "Docs", icon: BookOpen },
   { to: "/sprints", label: "Sprints", icon: Rocket },
   { to: "/timesheet", label: "Timesheet", icon: Timer, roles: ["owner", "admin", "manager", "member"] },
   { to: "/team", label: "Team Activity", icon: Pulse, roles: ["owner", "admin", "manager"] },

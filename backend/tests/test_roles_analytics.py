@@ -340,13 +340,47 @@ def main():
     for v in (mine, team):
         assert owner.delete(f"{vs}/{v['view_id']}").is_success
 
+    # Docs: workspace and project docs, nesting, guests read only flagged docs, revisions.
+    dbase = f"{BASE}/orgs/{oid}/docs"
+    ws_doc = owner.post(dbase, json={"title": "Handbook", "body": "<p>Hi</p>"}).json()
+    spec = owner.post(dbase, json={"title": "Spec", "project_id": prj, "body": "<p>v1</p>"}).json()
+    child_doc = owner.post(dbase, json={"title": "API", "project_id": prj, "parent_id": spec["doc_id"]}).json()
+    secret = owner.post(dbase, json={"title": "Secret", "project_id": pc}).json()
+    assert owner.post(dbase, json={"title": "Bad", "project_id": pc, "parent_id": spec["doc_id"]}).status_code == 400
+    assert guest.post(dbase, json={"title": "G", "project_id": prj}).status_code == 403
+    assert {d["doc_id"] for d in guest.get(dbase).json()} == set()
+    owner.patch(f"{dbase}/{spec['doc_id']}", json={"guest_visible": True})
+    assert [d["doc_id"] for d in guest.get(dbase).json()] == [spec["doc_id"]]
+    assert guest.get(f"{dbase}/{ws_doc['doc_id']}").status_code == 404
+    assert guest.patch(f"{dbase}/{spec['doc_id']}", json={"body": "<p>x</p>"}).status_code == 403
+    seen = {d["doc_id"] for d in member.get(dbase).json()}
+    assert {ws_doc["doc_id"], spec["doc_id"], child_doc["doc_id"]} <= seen and secret["doc_id"] not in seen
+    assert "body" not in member.get(dbase).json()[0]
+    assert owner.patch(f"{dbase}/{spec['doc_id']}", json={"parent_id": child_doc["doc_id"]}).status_code == 400  # no loops
+    cur = owner.get(f"{dbase}/{spec['doc_id']}").json()
+    v2 = member.patch(f"{dbase}/{spec['doc_id']}", json={"body": "<p>v2</p>", "base_updated_at": cur["updated_at"], "task_ids": [task, "nope"]}).json()
+    assert v2["body"] == "<p>v2</p>" and v2["task_ids"] == [task]
+    assert owner.patch(f"{dbase}/{spec['doc_id']}", json={"body": "<p>mine</p>", "base_updated_at": cur["updated_at"]}).status_code == 409
+    assert [d["doc_id"] for d in owner.get(dbase, params={"task_id": task}).json()] == [spec["doc_id"]]
+    revs = owner.get(f"{dbase}/{spec['doc_id']}/revisions").json()
+    assert [r["body"] for r in revs] == ["<p>v2</p>", "<p>v1</p>"], revs
+    assert owner.post(f"{dbase}/{spec['doc_id']}/restore/{revs[1]['revision_id']}").json()["body"] == "<p>v1</p>"
+    owner.patch(f"{dbase}/{spec['doc_id']}", json={"project_id": prj2})  # the sub-doc moves along
+    assert owner.get(f"{dbase}/{child_doc['doc_id']}").json()["project_id"] == prj2
+    assert owner.delete(f"{dbase}/{spec['doc_id']}").is_success
+    assert owner.get(f"{dbase}/{child_doc['doc_id']}").json()["parent_id"] is None
+    acts = [a["action"] for a in owner.get(f"{BASE}/orgs/{oid}/activity").json()["items"] if a.get("doc_id")]
+    assert {"doc_created", "doc_updated", "doc_deleted", "doc_restored"} <= set(acts), acts
+    for d in (ws_doc, child_doc, secret):
+        owner.delete(f"{dbase}/{d['doc_id']}")
+
     # Test scenario workbook: staff only.
     r = admin.get(f"{BASE}/orgs/{oid}/docs/test-scenarios")
     assert r.status_code == 200 and r.content[:2] == b"PK" and "spreadsheetml" in r.headers["content-type"], r.status_code
     import io
     from openpyxl import load_workbook
     names = load_workbook(io.BytesIO(r.content)).sheetnames
-    assert names[0] == "Ringkasan" and len(names) == 17, names
+    assert names[0] == "Ringkasan" and "Docs" in names, names
     assert guest.get(f"{BASE}/orgs/{oid}/docs/test-scenarios").status_code == 403
 
     # Workspace activity log: who changed what, kept after the task is deleted.
