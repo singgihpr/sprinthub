@@ -8,7 +8,8 @@ import { Combobox } from "@/components/ui/combobox";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import TaskComments from "@/components/TaskComments";
-import { statusesOf, firstStatus } from "@/lib/tasks";
+import { statusesOf, firstStatus, assigneesOf } from "@/lib/tasks";
+import PeoplePicker from "@/components/PeoplePicker";
 
 const PRIORITY = ["low", "medium", "high", "urgent"];
 const TYPE = ["task", "routine", "bug", "story"];
@@ -20,7 +21,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
   const [templateId, setTemplateId] = useState("");
   const [form, setForm] = useState({
     title: "", description: "", status: "todo", priority: "medium", type: "task",
-    project_id: "", assignee_id: "", sprint_id: "", start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
+    project_id: "", assignee_ids: [], sprint_id: "", start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
   });
 
   useEffect(() => {
@@ -29,14 +30,14 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
         title: task.title || "", description: task.description || "",
         status: task.status || "todo", priority: task.priority || "medium",
         type: task.type || "task", project_id: task.project_id || "",
-        assignee_id: task.assignee_id || "", sprint_id: task.sprint_id || "",
+        assignee_ids: assigneesOf(task), sprint_id: task.sprint_id || "",
         start_date: task.start_date || "", due_date: task.due_date || "",
         estimate_hours: task.estimate_hours || 0, repeat: task.repeat || "none",
       });
     } else {
       setForm({
         title: "", description: "", status: firstStatus(projects?.[0], "todo").key, priority: "medium", type: "task",
-        project_id: projects?.[0]?.project_id || "", assignee_id: "", sprint_id: "",
+        project_id: projects?.[0]?.project_id || "", assignee_ids: [], sprint_id: "",
         start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
       });
     }
@@ -74,7 +75,6 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
     const payload = {
       ...form,
       estimate_hours: parseFloat(form.estimate_hours) || 0,
-      assignee_id: form.assignee_id || null,
       sprint_id: form.sprint_id || null,
       start_date: form.start_date || null,
       due_date: form.due_date || null,
@@ -153,11 +153,11 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Assignee</Label>
-              <Combobox value={form.assignee_id} onValueChange={(v) => setForm({ ...form, assignee_id: v })}
-                placeholder="Unassigned"
-                options={[{ value: "", label: "Unassigned" }, ...(members || []).map((m) => ({ value: m.user_id, label: m.name || m.email }))]}
-                className="mt-1.5" />
+              <Label>Assignees</Label>
+              <div className="mt-1.5">
+                <PeoplePicker value={form.assignee_ids} onChange={(ids) => setForm({ ...form, assignee_ids: ids })}
+                  members={members || []} placeholder="Unassigned" disabled={!canEdit} data-testid="task-assignees" />
+              </div>
             </div>
             <div>
               <Label>Estimate (hours)</Label>
