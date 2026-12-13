@@ -816,6 +816,11 @@ async def delete_project(org_id: str, project_id: str, user: dict = Depends(get_
         await db.active_timers.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
         await delete_attachments(org_id, task_ids)
     await db.projects.delete_one({"project_id": project_id, "org_id": org_id})
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "project_id": project_id,
+        "project_name": project.get("name"), "user_id": user["user_id"], "action": "project_deleted",
+        "count": len(task_ids), "created_at": now_utc().isoformat(),
+    })
     return {"ok": True, "deleted_tasks": len(task_ids)}
 
 @api.get("/orgs/{org_id}/projects/{project_id}/members")
@@ -970,6 +975,8 @@ async def log_activity(org_id: str, task: dict, user_id: str, action: str, **ext
     """Record a task event and tell the people following the task."""
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": task["task_id"],
+        # Kept so the workspace log can filter by project and name the task after it is deleted.
+        "project_id": task.get("project_id"), "task_title": task.get("title"),
         "user_id": user_id, "action": action, "created_at": now_utc().isoformat(), **extra,
     })
     await notify(org_id, task, user_id, {"action": action, **extra})
@@ -1392,13 +1399,18 @@ async def task_activity(org_id: str, task_id: str, user: dict = Depends(get_curr
 @api.delete("/orgs/{org_id}/tasks/{task_id}")
 async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
-    await require_task_access(org_id, task_id, user)
+    task = await require_task_access(org_id, task_id, user)
     # Subtasks go with their parent.
     subs = await db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0, "task_id": 1}).to_list(1000)
     ids = [task_id] + [t["task_id"] for t in subs]
     await db.tasks.delete_many({"org_id": org_id, "task_id": {"$in": ids}})
     await db.time_entries.delete_many({"task_id": {"$in": ids}})
-    await db.task_activity.delete_many({"task_id": {"$in": ids}})
+    # The task's history stays for the workspace log; no one is notified about a task that is gone.
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": task_id,
+        "project_id": task.get("project_id"), "task_title": task.get("title"),
+        "user_id": user["user_id"], "action": "deleted", "count": len(subs), "created_at": now_utc().isoformat(),
+    })
     await db.notifications.delete_many({"task_id": {"$in": ids}})
     await db.tasks.update_many({"org_id": org_id, "blocked_by": {"$in": ids}}, {"$pull": {"blocked_by": {"$in": ids}}})
     await delete_attachments(org_id, ids)
@@ -1487,6 +1499,34 @@ async def stop_timer(org_id: str, user: dict = Depends(get_current_user)):
 # ----------------------
 # Team Activity (admin/manager only)
 # ----------------------
+@api.get("/orgs/{org_id}/activity")
+async def workspace_activity(org_id: str, user_id: Optional[str] = None, project_id: Optional[str] = None,
+                             before: Optional[str] = None, limit: int = 50, user: dict = Depends(get_current_user)):
+    """Every task change in the workspace, newest first. Page with `before` = the last created_at."""
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin", "manager"):
+        raise HTTPException(status_code=403, detail="Requires owner, admin or manager role")
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    q = {"org_id": org_id}
+    if allowed is not None:
+        q["project_id"] = {"$in": allowed}
+    if project_id:
+        if allowed is not None and project_id not in allowed:
+            raise HTTPException(status_code=403, detail="No access to this project")
+        q["project_id"] = project_id
+    if user_id:
+        q["user_id"] = user_id
+    if before:
+        q["created_at"] = {"$lt": before}
+    items = await db.task_activity.find(q, {"_id": 0}).sort("created_at", -1).to_list(max(1, min(limit, 100)))
+    ids = list({a["task_id"] for a in items if a.get("task_id")})
+    live = {t["task_id"]: t["title"] async for t in db.tasks.find({"org_id": org_id, "task_id": {"$in": ids}}, {"_id": 0, "task_id": 1, "title": 1})}
+    for a in items:
+        if a.get("task_id"):
+            a["task_exists"] = a["task_id"] in live
+            a["task_title"] = live.get(a["task_id"]) or a.get("task_title")
+    return {"items": items, "next_before": items[-1]["created_at"] if len(items) == max(1, min(limit, 100)) else None}
+
 @api.get("/orgs/{org_id}/team-activity")
 async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
     m = await ensure_member(org_id, user["user_id"])
@@ -2177,6 +2217,11 @@ async def startup():
     await db.user_sessions.create_index("session_token", unique=True)
     await db.invites.create_index("invite_id", unique=True)
     await db.invites.create_index("expires_at", expireAfterSeconds=0)  # TTL: Mongo deletes expired invites
+    await db.task_activity.create_index([("org_id", 1), ("created_at", -1)])
+    async for t in db.tasks.find({"task_id": {"$in": await db.task_activity.distinct("task_id", {"project_id": {"$exists": False}})}},
+                                 {"_id": 0, "task_id": 1, "project_id": 1, "title": 1}):
+        await db.task_activity.update_many({"task_id": t["task_id"], "project_id": {"$exists": False}},
+                                           {"$set": {"project_id": t["project_id"], "task_title": t["title"]}})
     # Seed admin
     admin_email = os.environ.get("ADMIN_EMAIL", "widiardhana@gmail.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@1234")

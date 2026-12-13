@@ -74,6 +74,8 @@ export function describeActivity(a, maps = {}) {
   };
   switch (a.action) {
     case "created": return "created this task";
+    case "deleted": return a.count ? `deleted this task and its ${a.count} subtask${a.count > 1 ? "s" : ""}` : "deleted this task";
+    case "project_deleted": return `deleted project ${q(a.project_name)} and its ${a.count} task${a.count === 1 ? "" : "s"}`;
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
     case "commented": return `commented: ${q(a.text)}`;
     case "replied": return `replied: ${q(a.text)}`;

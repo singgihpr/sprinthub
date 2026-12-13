@@ -242,6 +242,19 @@ def main():
     assert [(i["text"], i["done"]) for i in new["checklist"]] == [("Blockers", False)], new["checklist"]
     owner.delete(f"{BASE}/orgs/{oid}/recurring/{rec['recurring_id']}")
 
+    # Workspace activity log: who changed what, kept after the task is deleted.
+    logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
+    admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})
+    admin.delete(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}")
+    log = owner.get(f"{BASE}/orgs/{oid}/activity", params={"project_id": prj, "limit": 3}).json()
+    top = [(a["action"], a["user_id"], a["task_title"], a.get("task_exists")) for a in log["items"]]
+    assert top[:3] == [("deleted", admin.user_id, "Audit me", False), ("updated", admin.user_id, "Audit me", False),
+                       ("created", owner.user_id, "Audit me", False)], top
+    assert log["next_before"] and owner.get(f"{BASE}/orgs/{oid}/activity", params={"before": log["next_before"]}).json()["items"]
+    assert all(a["user_id"] == admin.user_id for a in owner.get(f"{BASE}/orgs/{oid}/activity", params={"user_id": admin.user_id}).json()["items"])
+    assert member.get(f"{BASE}/orgs/{oid}/activity").status_code == 403
+    assert guest.get(f"{BASE}/orgs/{oid}/activity").status_code == 403
+
     # Analytics: a task created and finished before the period still counts.
     assert owner.patch(f"{BASE}/orgs/{oid}/tasks/{task}", json={"status": "done"}).is_success
     start = (date.today() + timedelta(days=1)).isoformat()
