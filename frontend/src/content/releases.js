@@ -2,6 +2,13 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.11", date: "2026-12-13", title: "Download test skenario",
+    items: [
+      ["new", "Tombol \"Download test skenario (.xlsx)\" di Help untuk semua role kecuali guest. File selalu sesuai versi yang sedang live."],
+      ["improved", "Release notes, panduan, dan test skenario kini wajib diperbarui di setiap rilis fitur atau perbaikan."],
+    ],
+  },
+  {
     version: "1.10", date: "2026-12-13", title: "Panduan dan catatan rilis di aplikasi",
     items: [
       ["new", "Menu Help: panduan setiap menu dan fitur, lengkap dengan pencarian."],

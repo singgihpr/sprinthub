@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, MagnifyingGlass } from "@phosphor-icons/react";
+import { toast } from "sonner";
+import { ArrowRight, DownloadSimple, MagnifyingGlass } from "@phosphor-icons/react";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { useOrg } from "@/context/OrgContext";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
@@ -21,6 +24,23 @@ export default function Help() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "releases" ? "releases" : "guide";
   const [query, setQuery] = useState("");
+  const [downloading, setDownloading] = useState(false);
+
+  // The workbook comes from the backend (auth header), so fetch it and save the blob.
+  const downloadScenarios = async () => {
+    setDownloading(true);
+    try {
+      const { data } = await api.get(`/orgs/${currentOrg.org_id}/docs/test-scenarios`, { responseType: "blob" });
+      const url = URL.createObjectURL(data);
+      const a = Object.assign(document.createElement("a"), { href: url, download: "SprintHub-Test-Scenarios.xlsx" });
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Could not download the test scenarios");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     if (tab !== "releases") return;
@@ -36,10 +56,17 @@ export default function Help() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-6xl">
-      <div>
-        <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">Bantuan</div>
-        <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Help</h1>
-        <p className="text-sm text-slate-500 mt-2">Panduan setiap menu dan catatan rilis SprintHub v{LATEST_VERSION}.</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="text-xs uppercase tracking-[0.2em] font-medium text-slate-500">Bantuan</div>
+          <h1 className="font-display text-4xl font-semibold tracking-tight mt-1">Help</h1>
+          <p className="text-sm text-slate-500 mt-2">Panduan setiap menu dan catatan rilis SprintHub v{LATEST_VERSION}.</p>
+        </div>
+        {role && role !== "guest" && (
+          <Button variant="outline" className="gap-2" disabled={downloading} onClick={downloadScenarios} data-testid="download-test-scenarios">
+            <DownloadSimple size={16} /> Download test skenario (.xlsx)
+          </Button>
+        )}
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setParams(v === "releases" ? { tab: v } : {})}>

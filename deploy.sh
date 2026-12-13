@@ -12,6 +12,17 @@ git fetch -q origin main
 SHA=$(git rev-parse HEAD)
 [ "$SHA" = "$(git rev-parse origin/main)" ] || { echo "HEAD is not origin/main; push (or pull) first." >&2; exit 1; }
 
+# Every feat/fix needs a release entry (and guide and test scenario updates, see CLAUDE.md).
+if [ -z "${SKIP_RELEASE_CHECK:-}" ]; then
+  LAST=$(git log -1 --format=%H -- frontend/src/content/releases.js)
+  MISSING=$(git log --format='  %h %s' "$LAST..HEAD" | grep -E '^  [0-9a-f]+ (feat|fix)(\(|:|!)' || true)
+  if [ -n "$MISSING" ]; then
+    printf 'These changes have no release notes yet:\n%s\n' "$MISSING" >&2
+    echo "Add a release entry to frontend/src/content/releases.js (and update guide.js and backend/test_scenarios.py), or set SKIP_RELEASE_CHECK=1." >&2
+    exit 1
+  fi
+fi
+
 echo "Deploying ${SHA:0:7} to $HOST:$DIR"
 # The remote script arrives on stdin. The { } group makes bash read all of it
 # before running anything, so a command that reads stdin cannot swallow the rest.

@@ -22,9 +22,10 @@ RUN pip install --no-cache-dir \
         python-dotenv==1.0.1 \
         python-multipart==0.0.9 \
         httpx==0.27.0 \
-        Pillow==10.4.0
+        Pillow==10.4.0 \
+        openpyxl==3.1.5
 
-COPY server.py .
+COPY server.py test_scenarios.py ./
 
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /data/uploads && chown appuser /data/uploads   # a new named volume copies this owner

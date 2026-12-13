@@ -340,6 +340,15 @@ def main():
     for v in (mine, team):
         assert owner.delete(f"{vs}/{v['view_id']}").is_success
 
+    # Test scenario workbook: staff only.
+    r = admin.get(f"{BASE}/orgs/{oid}/docs/test-scenarios")
+    assert r.status_code == 200 and r.content[:2] == b"PK" and "spreadsheetml" in r.headers["content-type"], r.status_code
+    import io
+    from openpyxl import load_workbook
+    names = load_workbook(io.BytesIO(r.content)).sheetnames
+    assert names[0] == "Ringkasan" and len(names) == 17, names
+    assert guest.get(f"{BASE}/orgs/{oid}/docs/test-scenarios").status_code == 403
+
     # Workspace activity log: who changed what, kept after the task is deleted.
     logged = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Audit me", "project_id": prj}).json()
     admin.patch(f"{BASE}/orgs/{oid}/tasks/{logged['task_id']}", json={"priority": "high"})

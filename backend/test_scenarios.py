@@ -1,9 +1,11 @@
-"""Builds docs/SprintHub-Test-Scenarios.xlsx: manual test scenarios for every SprintHub feature.
+"""Manual test scenarios for every SprintHub feature, as an Excel workbook.
 
-Edit the MODULES list below, then run:  python docs/test_scenarios.py   (needs openpyxl)
+The app serves it from Help (GET /api/orgs/{org_id}/docs/test-scenarios), built from MODULES on
+each request. Add or change rows here with every feature or fix (see CLAUDE.md).
+To write a file locally:  python backend/test_scenarios.py out.xlsx   (needs openpyxl)
 Each scenario: (feature, scenario, role, precondition, steps, test data, expected result, priority, type).
 """
-from pathlib import Path
+import sys
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import FormulaRule
@@ -191,6 +193,8 @@ MODULES = [
         ("Help", "Panduan dan pencarian", ANY, "-", "1. Help\n2. Cari \"timer\"", "timer", "Hanya bagian yang memuat kata itu tampil", M, POS),
         ("Help", "Panduan sesuai role", GST, "-", "1. Login guest > Help", "-", "Bagian Analytics, My Work, Members tidak tampil", M, NEG),
         ("Help", "Release notes dan badge New", ANY, "Versi baru belum dibaca", "1. Lihat badge New di menu Help\n2. Buka tab Release notes", "-", "Versi terbaru di atas; badge New hilang", M, POS),
+        ("Help", "Download test skenario", STAFF, "-", "1. Help\n2. Klik \"Download test skenario (.xlsx)\"", "-", "File SprintHub-Test-Scenarios.xlsx terunduh dan bisa dibuka di Excel", M, POS),
+        ("Help", "Guest tidak bisa download", GST, "-", "1. Login guest > Help", "-", "Tombol download tidak tampil; API mengembalikan 403", M, NEG),
         ("Responsif", "Tampilan HP", ANY, "-", "1. Buka di lebar 375px", "-", "Menu jadi drawer; tabel bisa digeser", M, POS),
     ]),
 ]
@@ -205,7 +209,8 @@ THIN = Side(style="thin", color="D9DEE7")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 
-def build(path: Path):
+def build(target):
+    """Write the workbook to a path or a binary file object; return the number of scenarios."""
     wb = Workbook()
     summary = wb.active
     summary.title = "Ringkasan"
@@ -240,7 +245,7 @@ def build(path: Path):
     s["A1"] = "SprintHub - Skenario Uji Fungsional"
     s["A1"].font = Font(name=FONT, bold=True, size=16)
     notes = [
-        "Cakupan: semua fitur SprintHub sampai v1.10 (lihat Help > Release notes di aplikasi).",
+        "Cakupan: semua fitur SprintHub yang sedang live (lihat Help > Release notes di aplikasi).",
         "Cara pakai: isi kolom Status (Belum/Lulus/Gagal/Blocked) dan Catatan di tiap sheet modul. Hanya dua kolom kuning itu yang diisi.",
         "Contoh: Status = Gagal, Catatan = \"Toast tidak muncul; screenshot di tiket #123\".",
         "Akun uji yang perlu disiapkan: 1 Owner, 1 Admin, 1 Manager, 1 Member, 1 Guest (anggota 1 project saja).",
@@ -276,10 +281,10 @@ def build(path: Path):
     for c in "BCDEFG":
         s.column_dimensions[c].width = 11
     wb.calculation.fullCalcOnLoad = True
-    wb.save(path)
+    wb.save(target)
     return sum(len(m[2]) for m in MODULES)
 
 
 if __name__ == "__main__":
-    out = Path(__file__).with_name("SprintHub-Test-Scenarios.xlsx")
+    out = sys.argv[1] if len(sys.argv) > 1 else "SprintHub-Test-Scenarios.xlsx"
     print(out, build(out), "scenarios")

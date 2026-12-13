@@ -221,6 +221,8 @@ Workflow: change and test locally, `git commit`, `git push`, then:
 
 `deploy.sh` refuses to run with uncommitted changes or when `HEAD` is not `origin/main`. On the server it dumps Mongo to `~/backups/sprinthub-<date>-<sha>.gz` (keeps the last 10), runs `git pull --ff-only`, rebuilds, restarts, waits for the backend healthcheck, and finally checks the HTTPS URL returns 200. Override `DEPLOY_HOST`, `DEPLOY_DIR` or `DEPLOY_URL` for another server.
 
+It also refuses `feat`/`fix` commits made after the last change to `frontend/src/content/releases.js`: add a release entry first (and update the guide and test scenarios, see `CLAUDE.md`). For an urgent hotfix, run `SKIP_RELEASE_CHECK=1 ./deploy.sh` and add the notes afterwards.
+
 Rollback:
 
 ```bash

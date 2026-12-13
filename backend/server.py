@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
+import io
 import os
 import uuid
 import logging
@@ -18,7 +19,8 @@ from zoneinfo import ZoneInfo
 import calendar as _calendar
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, BackgroundTasks
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
+import test_scenarios
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
@@ -1925,6 +1927,15 @@ async def delete_view(org_id: str, view_id: str, user: dict = Depends(get_curren
     await _own_view(org_id, view_id, user)
     await db.saved_views.delete_one({"view_id": view_id})
     return {"ok": True}
+
+@api.get("/orgs/{org_id}/docs/test-scenarios")
+async def download_test_scenarios(org_id: str, user: dict = Depends(get_current_user)):
+    """The manual test scenario workbook, built from test_scenarios.py of the running release."""
+    await require_not_guest(org_id, user)
+    buf = io.BytesIO()
+    test_scenarios.build(buf)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="SprintHub-Test-Scenarios.xlsx"', "Cache-Control": "no-store"})
 
 @api.get("/orgs/{org_id}/my-comments")
 async def my_assigned_comments(org_id: str, user: dict = Depends(get_current_user)):

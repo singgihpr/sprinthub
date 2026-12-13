@@ -17,6 +17,7 @@ export const GUIDE = [
     tips: [
       "Tekan Ctrl+K (⌘K di Mac) untuk mencari apa saja.",
       "Tekan ? untuk melihat semua shortcut keyboard.",
+      "Tim QA bisa mengunduh dokumen test skenario dari tombol \"Download test skenario (.xlsx)\" di halaman Help (bukan untuk guest).",
     ],
   },
   {
