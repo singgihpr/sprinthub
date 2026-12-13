@@ -168,6 +168,16 @@ export const GUIDE = [
       "Atur status project: Planning, Active, On Hold, atau Archived.",
       "Tambahkan anggota project. Member dan Guest hanya melihat project tempat mereka ditambahkan.",
       "Atur workflow: status kustom (minimal satu status \"done\") dan field kustom per project.",
+      "Import tasks (Owner, Admin, Manager): pilih sumber (Excel/CSV, Jira, ClickUp, Trello), pilih file, lalu pilih project tujuan atau \"+ New project\".",
+      "Periksa pemetaan kolom dan status, lihat preview dan peringatan, lalu klik Import. Unduh laporan .csv jika ada baris yang dilewati.",
+    ],
+    tips: [
+      "Maksimal 2.000 baris dan 10 MB per file. Baris tanpa judul atau dengan tanggal yang tidak terbaca dilewati.",
+      "Assignee dicocokkan dengan email atau nama anggota workspace; yang tidak cocok dibiarkan tanpa assignee.",
+      "Sprint dicocokkan dengan nama sprint yang sudah ada di project; yang tidak ada masuk Backlog.",
+      "Kolom Parent (judul atau key task induk di file yang sama) membuat subtask.",
+      "Trello: kartu yang diarsipkan dan list yang diarsipkan tidak diimpor; nama list menjadi status, label menjadi tag, checklist ikut.",
+      "Isi deskripsi diimpor sebagai teks biasa. Komentar dan lampiran tidak diimpor.",
     ],
   },
   {

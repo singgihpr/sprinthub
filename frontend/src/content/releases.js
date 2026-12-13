@@ -2,6 +2,16 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.14", date: "2026-12-13", title: "Import task dari Excel, Jira, ClickUp, dan Trello",
+    items: [
+      ["new", "Tombol Import tasks di halaman Projects: impor task dari file Excel/CSV, export CSV Jira, export CSV ClickUp, atau export JSON Trello."],
+      ["new", "Kolom dikenali otomatis dan bisa diubah; status dari file dipetakan ke status project sebelum diimpor."],
+      ["new", "Preview 20 baris pertama beserta baris yang dilewati dan peringatan (mis. anggota tidak ditemukan) sebelum import."],
+      ["new", "Import ke project yang ada atau langsung ke project baru. Subtask, label, checklist Trello, dan tanggal ikut diimpor."],
+      ["new", "Template Excel untuk import bisa diunduh dari dialog import."],
+    ],
+  },
+  {
     version: "1.13", date: "2026-12-13", title: "Nomor task dan integrasi GitHub/GitLab",
     items: [
       ["new", "Setiap task punya nomor per project, misalnya WEB-12. Task lama diberi nomor otomatis sesuai urutan dibuat."],

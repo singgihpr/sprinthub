@@ -91,6 +91,7 @@ export function describeActivity(a, maps = {}) {
     }
     case "deleted": return a.count ? `deleted this task and its ${a.count} subtask${a.count > 1 ? "s" : ""}` : "deleted this task";
     case "linked": return `linked ${a.kind === "pr" ? "a pull/merge request" : `a ${a.kind}`} ${q(a.text)}`;
+    case "imported": return `imported ${a.text} tasks from ${{ excel: "Excel/CSV", jira: "Jira", clickup: "ClickUp", trello: "Trello" }[a.source] || a.source}`;
     case "doc_created": return `created doc ${q(a.doc_title)}`;
     case "doc_updated": return `edited doc ${q(a.doc_title)}`;
     case "doc_restored": return `restored an older version of doc ${q(a.doc_title)}`;

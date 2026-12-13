@@ -425,6 +425,72 @@ def main():
     owner.patch(ig, json={"enabled": False})
     assert httpx.post(lab, json=push, headers={"X-Gitlab-Token": secret_, "X-Gitlab-Event": "Push Hook"}).status_code == 404
 
+    # Import: Excel with mapping, Jira and ClickUp CSV, Trello JSON.
+    import io as _io, openpyxl as _xl
+    imp = f"{BASE}/orgs/{oid}/import"
+    def send(kind, name, data, **form):
+        return owner.post(f"{imp}/{kind}", files={"file": (name, data)}, data=form)
+    wb = _xl.Workbook(); ws = wb.active
+    ws.append(["Judul", "Status", "Prioritas", "Penanggung jawab", "Tenggat", "Labels", "Estimasi (jam)", "Induk"])
+    ws.append(["Login page", "In Progress", "High", admin.email, date(2026, 12, 20), "web, ui", 4, None])
+    ws.append(["Login form", "Selesai", "low", "nobody", "20/12/2026", None, None, "Login page"])
+    ws.append([None, "To Do", None, None, None, None, None, None])
+    ws.append(["Bad date", None, None, None, "someday", None, None, None])
+    buf = _io.BytesIO(); wb.save(buf); xlsx = buf.getvalue()
+    pv = send("preview", "tasks.xlsx", xlsx, source="excel", project_id=prj2).json()
+    assert pv["mapping"]["title"] == "Judul" and pv["mapping"]["parent"] == "Induk", pv["mapping"]
+    assert pv["count"] == 2 and [x["row"] for x in pv["skipped"]] == [4, 5], pv
+    assert {x["value"]: x["status"] for x in pv["statuses"]} == {"In Progress": "in_progress", "Selesai": "done"}, pv["statuses"]
+    assert any("nobody" in w for w in pv["warnings"]), pv["warnings"]
+    assert member.post(f"{imp}/preview", files={"file": ("t.xlsx", xlsx)}, data={"source": "excel"}).status_code == 403
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks", params={"project_id": prj2}).is_success
+    r = send("commit", "tasks.xlsx", xlsx, source="excel", new_project_name="Imported", new_project_key="IMP").json()
+    assert r["created"] == 2, r
+    got = {t["title"]: t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["project_id"] == r["project_id"]}
+    page, form_ = got["Login page"], got["Login form"]
+    assert (page["number"], page["status"], page["priority"], page["assignee_ids"], page["due_date"], page["tags"], page["estimate_hours"]) == \
+        (1, "in_progress", "high", [admin.user_id], "2026-12-20", ["web", "ui"], 4), page
+    assert form_["parent_id"] == page["task_id"] and form_["status"] == "done" and form_["completed_at"], form_
+    assert send("commit", "x.xlsx", xlsx, source="excel", new_project_name="X", new_project_key="bad key").status_code == 400
+    # Jira CSV: repeated Labels columns, seconds as estimate, parent by issue id.
+    jira = ("Summary,Issue key,Issue id,Parent id,Issue Type,Status,Priority,Assignee,Due Date,Labels,Labels,Original Estimate\n"
+            "Checkout,SHOP-1,10001,,Story,Done,Highest,admin,13/Dec/26 10:00 AM,pay,web,7200\n"
+            "Card form,SHOP-2,10002,10001,Sub-task,In Review,Low,,,,,\n").encode()
+    r = send("commit", "jira.csv", jira, source="jira", project_id=prj2).json()
+    assert r["created"] == 2 and not r["skipped"], r
+    got = {t["title"]: t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["project_id"] == prj2}
+    co = got["Checkout"]
+    assert (co["type"], co["priority"], co["status_category"], co["tags"], co["estimate_hours"], co["due_date"], co["assignee_ids"]) == \
+        ("story", "urgent", "done", ["pay", "web"], 2, "2026-12-13", [admin.user_id]), co
+    assert got["Card form"]["parent_id"] == co["task_id"]
+    # ClickUp CSV with ; and millisecond dates.
+    cu = "Task Name;Status;Priority;Due Date;Tags\nWrite docs;in progress;2;1797120000000;docs\n".encode()
+    r = send("commit", "clickup.csv", cu, source="clickup", project_id=prj2).json()
+    assert r["created"] == 1, r
+    wd = next(t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["title"] == "Write docs")
+    assert (wd["status_category"], wd["priority"], wd["due_date"]) == ("active", "high", "2026-12-13"), wd
+    # Trello JSON: list = status, closed cards and archived lists skipped, checklists kept.
+    import json as _js
+    board = {"lists": [{"id": "l1", "name": "Doing"}, {"id": "l2", "name": "Old", "closed": True}],
+             "members": [{"id": "m1", "fullName": "admin"}], "labels": [{"id": "b1", "name": "Bug"}],
+             "checklists": [{"id": "c1", "checkItems": [{"name": "step one"}, {"name": "step two"}]}],
+             "cards": [{"name": "Fix <b>bug</b>", "desc": "<script>x</script>", "idList": "l1", "idMembers": ["m1"], "idLabels": ["b1"], "idChecklists": ["c1"], "due": "2026-12-31T12:00:00.000Z"},
+                       {"name": "Closed", "idList": "l1", "closed": True}, {"name": "Archived list", "idList": "l2"}]}
+    r = send("commit", "board.json", _js.dumps(board).encode(), source="trello", project_id=prj2).json()
+    assert r["created"] == 1, r
+    tb = next(t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["title"] == "Fix <b>bug</b>")
+    assert (tb["status"], tb["assignee_ids"], tb["tags"], [i["text"] for i in tb["checklist"]], tb["due_date"]) == \
+        ("in_progress", [admin.user_id], ["bug"], ["step one", "step two"], "2026-12-31"), tb
+    assert tb["description"] == "<p>&lt;script&gt;x&lt;/script&gt;</p>", tb["description"]
+    assert send("preview", "board.json", b"[]", source="trello").status_code == 400
+    assert send("preview", "a.pdf", b"x", source="excel").status_code == 400
+    big = "Title\n" + "".join(f"t{i}\n" for i in range(2001))
+    assert send("preview", "big.csv", big.encode(), source="excel").status_code == 400
+    acts = owner.get(f"{BASE}/orgs/{oid}/activity").json()
+    acts = acts.get("items", acts) if isinstance(acts, dict) else acts
+    assert any(x["action"] == "imported" for x in acts), [x["action"] for x in acts][:10]
+    assert owner.get(f"{imp}/template").headers["content-type"].startswith("application/vnd.openxmlformats")
+
     # Test scenario workbook: staff only.
     r = admin.get(f"{BASE}/orgs/{oid}/docs/test-scenarios")
     assert r.status_code == 200 and r.content[:2] == b"PK" and "spreadsheetml" in r.headers["content-type"], r.status_code

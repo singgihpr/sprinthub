@@ -10,6 +10,8 @@ import logging
 import asyncio
 import hashlib
 import json
+import csv
+import html as _html
 import secrets
 import hmac
 import re as _re_mod
@@ -22,7 +24,7 @@ from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo
 import calendar as _calendar
 from typing import List, Optional, Literal
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, BackgroundTasks
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Form, BackgroundTasks
 from fastapi.responses import JSONResponse, FileResponse, Response
 import test_scenarios
 from starlette.middleware.cors import CORSMiddleware
@@ -2090,6 +2092,312 @@ async def restore_doc(org_id: str, doc_id: str, revision_id: str, user: dict = D
                                        "title": doc["title"], "body": doc["body"], "at": changes["updated_at"]})
     await _log_doc(org_id, doc, user["user_id"], "doc_restored")
     return doc
+
+# ----------------------
+# Import tasks from Excel/CSV, Jira CSV, ClickUp CSV or a Trello JSON export
+# ----------------------
+IMPORT_MAX_BYTES = 10 * 1024 * 1024
+IMPORT_MAX_ROWS = 2000
+IMPORT_SOURCES = ("excel", "jira", "clickup", "trello")
+# Field -> column names recognised in a header (lower case), in order of preference.
+IMPORT_FIELDS = {
+    "title": ["title", "judul", "summary", "task name", "name", "nama task"],
+    "description": ["description", "deskripsi", "task content", "content"],
+    "status": ["status"],
+    "priority": ["priority", "prioritas"],
+    "assignees": ["assignees", "assignee", "assigned to", "penanggung jawab"],
+    "start_date": ["start date", "tanggal mulai", "start"],
+    "due_date": ["due date", "tenggat", "due", "deadline"],
+    "tags": ["tags", "labels", "label", "tag"],
+    "estimate_hours": ["estimate (hours)", "estimasi (jam)", "original estimate", "time estimate", "estimate"],
+    "sprint": ["sprint"],
+    "type": ["issue type", "type", "tipe"],
+    "parent": ["parent", "parent key", "parent id", "parent summary", "induk"],
+}
+IMPORT_ID_COLUMNS = ["issue key", "issue id", "task id", "key", "id"]  # matched against "parent"
+TRELLO_COLUMNS = ["title", "description", "status", "assignees", "start_date", "due_date", "tags", "checklist"]
+PRIORITY_WORDS = {"urgent": "urgent", "highest": "urgent", "critical": "urgent", "blocker": "urgent", "1": "urgent",
+                  "high": "high", "2": "high", "tinggi": "high", "medium": "medium", "normal": "medium", "3": "medium",
+                  "sedang": "medium", "low": "low", "lowest": "low", "minor": "low", "trivial": "low", "4": "low", "rendah": "low"}
+STATUS_HINTS = [("done", ("done", "closed", "complete", "resolved", "selesai", "finished")),
+                ("active", ("progress", "review", "doing", "testing", "qa", "dikerjakan", "active"))]
+
+def _import_rows(raw: bytes, filename: str, source: str) -> tuple:
+    """(columns, rows) from the uploaded file; rows map column -> text. Repeated columns (Jira labels) are joined."""
+    name = (filename or "").lower()
+    if source == "trello":
+        try:
+            board = json.loads(raw)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Not a Trello JSON export")
+        if not isinstance(board, dict) or "cards" not in board:
+            raise HTTPException(status_code=400, detail="Not a Trello JSON export")
+        open_lists = {l["id"]: l["name"] for l in board.get("lists") or [] if not l.get("closed")}
+        people = {m["id"]: m.get("fullName") or m.get("username") for m in board.get("members") or []}
+        labels = {l["id"]: l.get("name") or l.get("color") for l in board.get("labels") or []}
+        checklists = {c["id"]: c for c in board.get("checklists") or []}
+        rows = []
+        for c in board["cards"]:
+            if c.get("closed") or c.get("idList") not in open_lists:
+                continue
+            items = [i["name"] for cid in c.get("idChecklists") or [] for i in (checklists.get(cid) or {}).get("checkItems") or []]
+            rows.append({"title": c.get("name", ""), "description": c.get("desc", ""), "status": open_lists[c["idList"]],
+                         "assignees": ", ".join(people[m] for m in c.get("idMembers") or [] if people.get(m)),
+                         "start_date": c.get("start") or "", "due_date": c.get("due") or "",
+                         "tags": ", ".join(labels[l] for l in c.get("idLabels") or [] if labels.get(l)), "checklist": items})
+        return TRELLO_COLUMNS, rows
+    if name.endswith((".xlsx", ".xlsm")):
+        import openpyxl
+        try:
+            ws = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True).worksheets[0]
+        except Exception:
+            raise HTTPException(status_code=400, detail="Cannot read this Excel file")
+        table = [list(r) for r in ws.iter_rows(values_only=True)]
+    elif name.endswith((".csv", ".txt")):
+        text = raw.decode("utf-8-sig", errors="replace")
+        try:
+            dialect = csv.Sniffer().sniff(text[:5000], delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        table = list(csv.reader(io.StringIO(text), dialect))
+    else:
+        raise HTTPException(status_code=400, detail="Upload an .xlsx, .csv or Trello .json file")
+    table = [r for r in table if any(v not in (None, "") for v in r)]
+    if not table:
+        raise HTTPException(status_code=400, detail="The file is empty")
+    header = [str(h or "").strip() for h in table[0]]
+    columns = list(dict.fromkeys(h for h in header if h))
+    rows = []
+    for r in table[1:]:
+        row = {}
+        for h, v in zip(header, r):
+            if not h or v in (None, ""):
+                continue
+            v = v if isinstance(v, (datetime, date, int, float)) else str(v).strip()
+            row[h] = f"{row[h]}, {v}" if h in row and isinstance(v, str) else (row.get(h) or v)
+        rows.append(row)
+    return columns, rows
+
+def _suggest_mapping(columns: list) -> dict:
+    lower = {c.lower(): c for c in columns}
+    return {f: next((lower[n] for n in names if n in lower), None) for f, names in IMPORT_FIELDS.items()}
+
+def _parse_date(v) -> Optional[str]:
+    if v in (None, ""):
+        return None
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, (int, float)) or _re_mod.fullmatch(r"\d{5,13}(\.\d+)?", str(v)):
+        n = float(v)
+        if 20000 < n < 80000:  # Excel serial date
+            return (date(1899, 12, 30) + timedelta(days=int(n))).isoformat()
+        if n > 1e11:  # Unix time in milliseconds (ClickUp)
+            return datetime.fromtimestamp(n / 1000, timezone.utc).date().isoformat()
+        raise ValueError(v)
+    text = _re_mod.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(v).strip())
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        pass
+    for fmt in ("%d/%b/%y %I:%M %p", "%d/%b/%y", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%Y %H:%M", "%m/%d/%Y", "%Y/%m/%d",
+                "%A, %B %d %Y", "%B %d %Y", "%d %B %Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            continue
+    raise ValueError(v)
+
+def _text_to_html(text: str) -> str:
+    """Plain text from another tool as paragraphs; never trusted as HTML."""
+    return "".join(f"<p>{_html.escape(p).replace(chr(10), '<br>')}</p>" for p in str(text).replace("\r", "").split("\n\n") if p.strip())
+
+def _split(v) -> list:
+    return [x.strip() for x in _re_mod.split(r"[,;]", str(v or "")) if x.strip()]
+
+def _guess_status(project: dict, value: str) -> str:
+    sts = project_statuses(project)
+    v = (value or "").strip().lower()
+    hit = next((x for x in sts if v in (x["key"], x["label"].lower())), None)
+    if hit:
+        return hit["key"]
+    category = next((c for c, words in STATUS_HINTS if any(w in v for w in words)), "todo")
+    return pick_status(project, None, category)["key"]
+
+async def _import_plan(org_id: str, user: dict, raw: bytes, filename: str, source: str, mapping: Optional[dict],
+                       project: dict, status_map: dict) -> dict:
+    """Turn the file into task documents (not yet saved), with the problems found."""
+    if source not in IMPORT_SOURCES:
+        raise HTTPException(status_code=400, detail="Unknown source")
+    if len(raw) > IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="File is larger than 10 MB")
+    columns, rows = _import_rows(raw, filename, source)
+    if len(rows) > IMPORT_MAX_ROWS:
+        raise HTTPException(status_code=400, detail=f"At most {IMPORT_MAX_ROWS} rows per import; this file has {len(rows)}")
+    mapping = {f: c for f, c in ({f: f for f in TRELLO_COLUMNS} if source == "trello" else (mapping or _suggest_mapping(columns))).items() if c}
+    if "title" not in mapping:
+        raise HTTPException(status_code=400, detail="Choose the column that holds the task title")
+    members = await db.memberships.find({"org_id": org_id}, {"_id": 0, "user_id": 1}).to_list(1000)
+    users = await db.users.find({"user_id": {"$in": [m["user_id"] for m in members]}}, {"_id": 0, "user_id": 1, "email": 1, "name": 1}).to_list(1000)
+    who = {**{(u.get("name") or "").lower(): u["user_id"] for u in users if u.get("name")}, **{u["email"].lower(): u["user_id"] for u in users}}
+    sprints = {s["name"].lower(): s["sprint_id"] for s in await db.sprints.find({"project_id": project.get("project_id")}, {"_id": 0}).to_list(500)} if project.get("project_id") else {}
+    unit = {"jira": 3600, "clickup": 3600000}.get(source, 1)  # Jira: seconds, ClickUp: milliseconds
+    lower_cols = {c.lower(): c for c in columns}
+    id_cols = [lower_cols[c] for c in IMPORT_ID_COLUMNS if c in lower_cols]
+    get = lambda row, f: row.get(mapping[f]) if f in mapping else None
+    tasks, skipped, warnings, statuses = [], [], [], {}
+    for n, row in enumerate(rows, start=2):
+        title = " ".join(str(get(row, "title") or "").split())[:300]
+        if not title:
+            skipped.append({"row": n, "reason": "No title"})
+            continue
+        try:
+            start, due = _parse_date(get(row, "start_date")), _parse_date(get(row, "due_date"))
+        except ValueError as e:
+            skipped.append({"row": n, "reason": f"Unreadable date: {e}"})
+            continue
+        status_value = str(get(row, "status") or "")
+        if status_value:
+            statuses.setdefault(status_value, status_map.get(status_value) or _guess_status(project, status_value))
+        st = pick_status(project, statuses.get(status_value), "todo")
+        assignees = []
+        for name in _split(get(row, "assignees")):
+            if name.lower() in who:
+                assignees.append(who[name.lower()])
+            else:
+                warnings.append(f"Row {n}: no workspace member named \"{name}\"; left unassigned")
+        sprint_name = str(get(row, "sprint") or "").split(",")[-1].strip()
+        if sprint_name and sprint_name.lower() not in sprints:
+            warnings.append(f"Row {n}: no sprint \"{sprint_name}\" in this project; put in Backlog")
+        try:
+            est = round(float(get(row, "estimate_hours") or 0) / unit, 2)
+        except (TypeError, ValueError):
+            est = 0
+        kind = str(get(row, "type") or "").lower()
+        tasks.append({
+            "row": n, "ids": {str(row[c]).strip().lower() for c in id_cols if row.get(c) not in (None, "")} | {title.lower()},
+            "parent": str(get(row, "parent") or "").strip().lower() or None,
+            "title": title, "description": _text_to_html(get(row, "description") or ""),
+            "status": st["key"], "status_category": st["category"],
+            "priority": PRIORITY_WORDS.get(str(get(row, "priority") or "").strip().lower(), "medium"),
+            "type": next((t for t in ("bug", "story") if t in kind), "task"),
+            "assignee_ids": list(dict.fromkeys(assignees)), "tags": clean_tags(_split(get(row, "tags"))),
+            "sprint_id": sprints.get(sprint_name.lower()), "start_date": start, "due_date": due, "estimate_hours": max(est, 0),
+            "checklist": [{"id": new_id("ci"), "text": str(t)[:500], "done": False} for t in row.get("checklist") or []][:100],
+        })
+    return {"columns": columns, "mapping": mapping, "tasks": tasks, "skipped": skipped, "warnings": warnings,
+            "statuses": [{"value": k, "status": v} for k, v in statuses.items()], "total": len(rows)}
+
+async def _import_target(org_id: str, user: dict, project_id: str) -> dict:
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin", "manager"):
+        raise HTTPException(status_code=403, detail="Requires manager or higher role")
+    if not project_id:
+        return {}
+    await require_project_access(org_id, project_id, user)
+    return await db.projects.find_one({"project_id": project_id, "org_id": org_id}, {"_id": 0})
+
+def _json_form(v: str) -> dict:
+    try:
+        out = json.loads(v or "{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Bad mapping")
+    if not isinstance(out, dict):
+        raise HTTPException(status_code=400, detail="Bad mapping")
+    return out
+
+@api.post("/orgs/{org_id}/import/preview")
+async def import_preview(org_id: str, file: UploadFile = File(...), source: str = Form("excel"), project_id: str = Form(""),
+                         mapping: str = Form(""), status_map: str = Form(""), user: dict = Depends(get_current_user)):
+    """What an import would create; nothing is saved."""
+    project = await _import_target(org_id, user, project_id)
+    plan = await _import_plan(org_id, user, await file.read(IMPORT_MAX_BYTES + 1), file.filename, source,
+                              _json_form(mapping) or None, project, _json_form(status_map))
+    sample = [{k: t[k] for k in ("row", "title", "status", "priority", "assignee_ids", "tags", "start_date", "due_date", "estimate_hours")}
+              for t in plan["tasks"][:20]]
+    return {**{k: plan[k] for k in ("columns", "mapping", "skipped", "statuses", "total")}, "warnings": plan["warnings"][:100],
+            "count": len(plan["tasks"]), "sample": sample, "fields": list(IMPORT_FIELDS),
+            "project_statuses": project_statuses(project)}
+
+@api.post("/orgs/{org_id}/import/commit")
+async def import_commit(org_id: str, file: UploadFile = File(...), source: str = Form("excel"), project_id: str = Form(""),
+                        new_project_name: str = Form(""), new_project_key: str = Form(""),
+                        mapping: str = Form(""), status_map: str = Form(""), user: dict = Depends(get_current_user)):
+    project = await _import_target(org_id, user, project_id)
+    raw = await file.read(IMPORT_MAX_BYTES + 1)
+    if not project_id:
+        name, key = new_project_name.strip()[:100], new_project_key.strip().upper()
+        if not name or not _re_mod.fullmatch(r"[A-Z][A-Z0-9]{0,9}", key):
+            raise HTTPException(status_code=400, detail="Give the new project a name and a key of letters and digits (max 10)")
+        project = await create_project(org_id, ProjectCreate(name=name, key=key), user)
+    plan = await _import_plan(org_id, user, raw, file.filename, source, _json_form(mapping) or None, project, _json_form(status_map))
+    now = now_utc().isoformat()
+    by_ref, created = {}, 0
+    # Parents first, so subtasks can point at them; a subtask of a subtask becomes a top-level task.
+    for t in sorted(plan["tasks"], key=lambda t: t["parent"] is not None):
+        parent = by_ref.get(t["parent"]) if t["parent"] else None
+        if t["parent"] and not parent:
+            plan["warnings"].append(f"Row {t['row']}: parent \"{t['parent']}\" not found; imported as a task")
+        doc = {
+            "task_id": new_id("tsk"), "org_id": org_id, "project_id": project["project_id"],
+            **{k: t[k] for k in ("title", "description", "status", "status_category", "priority", "type", "assignee_ids",
+                                 "tags", "sprint_id", "start_date", "due_date", "estimate_hours", "checklist")},
+            "assignee_id": t["assignee_ids"][0] if t["assignee_ids"] else None,
+            "points": None, "custom_values": {}, "watcher_ids": [user["user_id"]], "logged_minutes": 0,
+            "recurring_id": None, "repeat": "none", "parent_id": parent["task_id"] if parent and not parent.get("parent_id") else None,
+            "created_by": user["user_id"], "created_at": now, "updated_at": now,
+            "completed_at": now if t["status_category"] == "done" else None,
+        }
+        await insert_task(doc)
+        created += 1
+        for ref in t["ids"]:
+            by_ref.setdefault(ref, doc)
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "project_id": project["project_id"],
+        "user_id": user["user_id"], "action": "imported", "text": f"{created}", "source": source, "created_at": now})
+    return {"created": created, "skipped": plan["skipped"], "warnings": plan["warnings"][:200], "project_id": project["project_id"]}
+
+@api.get("/orgs/{org_id}/import/template")
+async def import_template(org_id: str, user: dict = Depends(get_current_user)):
+    """An empty Excel sheet with the columns the importer recognises and one example row."""
+    await require_not_guest(org_id, user)
+    import openpyxl
+    from openpyxl.styles import Font
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tasks"
+    head = ["Title", "Description", "Status", "Priority", "Assignees", "Start date", "Due date", "Tags", "Estimate (hours)", "Sprint", "Parent"]
+    ws.append(head)
+    ws.append(["Desain halaman login", "Form email dan password", "To Do", "High", "nama@perusahaan.com", "2026-12-15", "2026-12-20",
+               "design, web", 4, "", ""])
+    for c in ws[1]:
+        c.font = Font(name="Arial", bold=True)
+    for c in ws[2]:
+        c.font = Font(name="Arial")
+    for col, w in zip("ABCDEFGHIJK", (32, 40, 14, 10, 28, 12, 12, 18, 16, 14, 28)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A2"
+    help_ = wb.create_sheet("Petunjuk")
+    for line in [
+        "Isi satu task per baris di sheet Tasks, mulai baris 2. Hapus baris contoh sebelum import.",
+        "Title wajib. Kolom lain boleh kosong.",
+        "Status: nama status project (mis. To Do, In Progress, Done).",
+        "Priority: Low, Medium, High atau Urgent.",
+        "Assignees: email atau nama anggota workspace, pisahkan dengan koma.",
+        "Tanggal: YYYY-MM-DD atau DD/MM/YYYY.",
+        "Tags: pisahkan dengan koma.",
+        "Sprint: nama sprint yang sudah ada di project; kosong = Backlog.",
+        "Parent: judul task induk di file ini, untuk membuat subtask.",
+    ]:
+        help_.append([line])
+    help_.column_dimensions["A"].width = 90
+    for r in help_.iter_rows():
+        r[0].font = Font(name="Arial")
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="SprintHub-Import-Template.xlsx"'})
 
 # ----------------------
 # Saved views of the Tasks page: private to their owner, or shared with the workspace

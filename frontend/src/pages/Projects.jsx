@@ -8,9 +8,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FolderOpen, Plus, PencilSimple, FunnelSimple, BookOpen } from "@phosphor-icons/react";
+import { FolderOpen, Plus, PencilSimple, FunnelSimple, BookOpen, UploadSimple } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import ProjectDialog from "@/components/ProjectDialog";
+import ImportDialog from "@/components/ImportDialog";
 
 const STATUS_STYLES = {
   planning: "bg-slate-100 text-slate-700",
@@ -33,6 +34,7 @@ export default function Projects() {
   const [editDialog, setEditDialog] = useState({ open: false, project: null });
   const [form, setForm] = useState({ name: "", key: "", description: "", color: "#4F46E5", status: "active" });
   const [filterStatus, setFilterStatus] = useState("all");
+  const [importOpen, setImportOpen] = useState(false);
 
   const load = async () => {
     if (!currentOrg) return;
@@ -60,10 +62,16 @@ export default function Projects() {
           <p className="text-sm text-slate-500 mt-2">Manage projects and their members. Only owners/admins see every project.</p>
         </div>
         {canManage && (
-          <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setOpen(true)} data-testid="new-project-btn">
-            <Plus size={16} weight="bold" /> New project
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => setImportOpen(true)} data-testid="import-tasks-btn">
+              <UploadSimple size={16} /> Import tasks
+            </Button>
+            <Button className="bg-indigo-600 hover:bg-indigo-700 gap-2" onClick={() => setOpen(true)} data-testid="new-project-btn">
+              <Plus size={16} weight="bold" /> New project
+            </Button>
+          </div>
         )}
+        {canManage && <ImportDialog open={importOpen} onOpenChange={setImportOpen} projects={projects} onImported={load} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
