@@ -1,0 +1,285 @@
+"""Builds docs/SprintHub-Test-Scenarios.xlsx: manual test scenarios for every SprintHub feature.
+
+Edit the MODULES list below, then run:  python docs/test_scenarios.py   (needs openpyxl)
+Each scenario: (feature, scenario, role, precondition, steps, test data, expected result, priority, type).
+"""
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+H, M, L = "High", "Medium", "Low"
+POS, NEG = "Positif", "Negatif"
+OWN, ADM, MGR, MEM, GST, ANY, STAFF = "Owner", "Admin", "Manager", "Member", "Guest", "Semua role", "Owner/Admin/Manager/Member"
+
+MODULES = [
+    ("AUTH", "Auth & Workspace", [
+        ("Login", "Login dengan Google", ANY, "Akun Google terdaftar", "1. Buka /login\n2. Klik \"Continue with Google\"\n3. Pilih akun", "Akun Google tim", "Masuk ke Dashboard workspace terakhir", H, POS),
+        ("Login", "Login dengan email dan password", ANY, "Akun email terdaftar", "1. Buka /login\n2. Isi email dan password\n3. Klik Sign in", "email + password benar", "Masuk ke Dashboard", H, POS),
+        ("Login", "Password salah", ANY, "Akun email terdaftar", "1. Isi email benar, password salah\n2. Sign in", "password salah", "Pesan error, tetap di halaman login", H, NEG),
+        ("Login", "Halaman tanpa login dialihkan", ANY, "Belum login", "1. Buka /tasks langsung", "-", "Dialihkan ke /login", H, NEG),
+        ("Logout", "Sign out", ANY, "Sudah login", "1. Klik nama di kiri bawah\n2. Pilih Sign out", "-", "Kembali ke /login; /dashboard tidak bisa dibuka lagi tanpa login", M, POS),
+        ("Workspace", "Buat workspace baru", ANY, "Sudah login", "1. Klik nama workspace kiri atas\n2. Create workspace\n3. Isi nama, simpan", "\"QA Workspace\"", "Workspace baru aktif, user menjadi Owner", M, POS),
+        ("Workspace", "Pindah workspace", ANY, "Punya ≥2 workspace", "1. Klik nama workspace\n2. Pilih workspace lain", "-", "Data (task, project) berganti sesuai workspace", M, POS),
+        ("Workspace", "Edit nama workspace", f"{OWN}/{ADM}", "-", "1. Menu workspace > Settings\n2. Ubah nama, simpan", "\"Acme QA\"", "Nama baru tampil di sidebar", L, POS),
+        ("Profil", "Ubah nama dan foto", ANY, "-", "1. Menu user > Profile\n2. Ubah nama dan URL foto\n3. Simpan", "nama baru", "Nama dan avatar berubah di sidebar dan komentar", L, POS),
+    ]),
+    ("ROLE", "Roles & Guest", [
+        ("Role", "Owner bisa mengubah role Owner lain", OWN, "Ada 2 Owner", "1. Members\n2. Ubah role Owner kedua ke Admin", "-", "Role berubah", H, POS),
+        ("Role", "Admin tidak bisa memberi role Owner", ADM, "-", "1. Members\n2. Buka pilihan role anggota", "-", "Opsi Owner tidak tersedia", H, NEG),
+        ("Guest", "Guest hanya melihat project-nya", GST, "Guest anggota 1 project", "1. Login sebagai guest\n2. Buka Tasks dan Projects", "-", "Hanya task/project tempat guest ditambahkan yang tampil", H, POS),
+        ("Guest", "Guest tidak bisa mengubah task", GST, "-", "1. Buka panel task\n2. Coba ubah status/judul", "-", "Field read-only; tidak ada tombol New task, quick add, timer, atau checkbox bulk", H, NEG),
+        ("Guest", "Guest bisa berkomentar", GST, "-", "1. Buka panel task\n2. Tulis komentar", "\"Mohon dicek\"", "Komentar tersimpan", M, POS),
+        ("Guest", "Menu tersembunyi untuk guest", GST, "-", "1. Lihat sidebar", "-", "My Work, Timesheet, Team Activity, Activity Log, Members, Analytics tidak tampil", H, NEG),
+        ("Guest", "URL Analytics dibuka guest", GST, "-", "1. Buka /analytics langsung", "-", "Dialihkan ke Dashboard", M, NEG),
+        ("Member", "Member hanya melihat project tempat ia ditambahkan", MEM, "Member di 1 dari 2 project", "1. Buka Tasks", "-", "Task project lain tidak tampil", H, POS),
+        ("Manager", "Manager membuat project dan sprint", MGR, "-", "1. Projects > New project\n2. Sprints > New sprint", "-", "Berhasil dibuat", M, POS),
+        ("Member", "Member tidak melihat Team Activity / Activity Log", MEM, "-", "1. Lihat sidebar\n2. Buka /activity", "-", "Menu tidak tampil; halaman menolak akses", M, NEG),
+    ]),
+    ("PRJ", "Projects", [
+        ("Project", "Buat project", f"{OWN}/{ADM}/{MGR}", "-", "1. Projects > New project\n2. Isi nama dan key\n3. Simpan", "Web Redesign / WEB", "Project tampil di daftar dengan status Planning/Active", H, POS),
+        ("Project", "Key project wajib", MGR, "-", "1. New project tanpa key\n2. Simpan", "key kosong", "Validasi menolak", M, NEG),
+        ("Project", "Ubah status project", MGR, "Ada project", "1. Edit project\n2. Ubah status ke On Hold", "On Hold", "Badge status berubah; filter status project bekerja", M, POS),
+        ("Project", "Filter status project", ANY, "Project beragam status", "1. Projects\n2. Pilih filter Archived", "-", "Hanya project Archived tampil; Clear mengembalikan semua", L, POS),
+        ("Project", "Tambah anggota project", MGR, "-", "1. Edit project\n2. Tambah member", "member A", "Member A melihat task project itu", H, POS),
+        ("Project", "Hapus project", f"{OWN}/{ADM}", "Project uji", "1. Hapus project\n2. Konfirmasi", "-", "Project dan task-nya hilang; tercatat di Activity Log", M, POS),
+        ("Workflow", "Status kustom", MGR, "-", "1. Project > Workflow\n2. Tambah status Backlog/Doing/Shipped (Shipped = done)\n3. Simpan", "3 status", "Board dan List memakai status baru", H, POS),
+        ("Workflow", "Workflow tanpa status done ditolak", MGR, "-", "1. Simpan workflow tanpa kategori done", "Backlog, Doing", "Pesan error, tidak tersimpan", H, NEG),
+        ("Field kustom", "Tambah field kustom", MGR, "-", "1. Project > Workflow > Custom fields\n2. Tambah field pilihan \"Env\"", "Env: dev/prod", "Field muncul di panel task project itu", M, POS),
+    ]),
+    ("SPR", "Sprints", [
+        ("Sprint", "Buat sprint", MGR, "Ada project", "1. Sprints > New sprint\n2. Isi nama, project, tanggal", "Sprint 1, 2 minggu", "Sprint tampil di daftar", H, POS),
+        ("Sprint", "Ubah status sprint", MGR, "-", "1. Ubah status ke Active lalu Completed", "-", "Status berubah; filter status sprint bekerja", M, POS),
+        ("Sprint", "Edit dan hapus sprint", MGR, "Sprint berisi task", "1. Hapus sprint\n2. Lihat task-nya di List", "-", "Task kembali ke backlog dengan label \"from Sprint 1\"", H, POS),
+        ("Sprint", "Burndown", ANY, "Sprint dengan task dan points", "1. Buka burndown sprint\n2. Ganti unit task/points", "-", "Grafik ideal vs actual tampil", M, POS),
+        ("Sprint", "Sprint points", MEM, "-", "1. Set sprint points di panel task", "5", "Total points sprint ikut berubah", L, POS),
+    ]),
+    ("TV", "Tasks - Views", [
+        ("List", "Tampilan List per status", ANY, "Ada task", "1. Tasks > List", "-", "Task dikelompokkan per section status dengan jumlahnya", H, POS),
+        ("List", "Group by project", ANY, "-", "1. Pilih \"Group by project\"", "-", "Task dikelompokkan per project; bisa collapse", M, POS),
+        ("List", "Group by tag", ANY, "Task bertag", "1. Pilih \"Group by tag\"", "-", "Satu grup per tag; task tanpa tag di grup sendiri", M, POS),
+        ("Board", "Pindah status dengan drag", MEM, "-", "1. Board\n2. Geser kartu ke kolom lain", "-", "Status task berubah; tercatat di activity", H, POS),
+        ("Board", "Guest tidak bisa drag", GST, "-", "1. Board\n2. Coba geser kartu", "-", "Kartu tidak berpindah", M, NEG),
+        ("Gantt", "Tampilan Gantt", ANY, "Task dengan start dan due date", "1. Gantt", "-", "Bar sesuai tanggal; panah dependency tampil, merah bila bentrok", M, POS),
+        ("Calendar", "Task pada due date", ANY, "Task due hari ini", "1. Calendar", "-", "Task tampil di tanggal yang benar (tidak bergeser 1 hari di WIB)", H, POS),
+        ("Calendar", "Drag ubah due date", MEM, "Task due tgl 14", "1. Calendar\n2. Geser task ke tgl 18", "-", "Due date jadi 18; toast muncul", H, POS),
+        ("Calendar", "Drag menggeser start date", MEM, "Task start 10, due 14", "1. Geser ke tgl 16", "-", "Start date jadi 12 (ikut +2 hari)", M, POS),
+        ("Workload", "Beban per orang", ANY, "-", "1. Workload", "-", "Task per assignee tampil", L, POS),
+    ]),
+    ("TF", "Tasks - Filter & Saved Views", [
+        ("Filter", "Filter project/status/sprint/assignee", ANY, "-", "1. Pilih tiap filter bergantian", "-", "Hanya task yang cocok tampil", H, POS),
+        ("Filter", "Filter Backlog", ANY, "Task tanpa sprint", "1. Sprint filter = Backlog", "-", "Hanya task tanpa sprint", M, POS),
+        ("Filter", "Filter beberapa tag mode Any", ANY, "Task bertag #a, #b, #a#b", "1. Pilih tag #a dan #b\n2. Any tag", "-", "Ketiga task tampil", M, POS),
+        ("Filter", "Filter beberapa tag mode All", ANY, "sama", "1. Pilih #a dan #b\n2. All tags", "-", "Hanya task dengan #a dan #b", M, POS),
+        ("Filter", "Search tasks", ANY, "-", "1. Ketik sebagian judul", "\"pricing\"", "Daftar tersaring berdasarkan judul", M, POS),
+        ("Filter", "Filter assignee tersimpan", ANY, "-", "1. Assignee = Assigned to me\n2. Reload", "-", "Filter tetap \"Assigned to me\"", L, POS),
+        ("Saved view", "Simpan view pribadi", MEM, "-", "1. Board + search \"design\"\n2. Views > Save current view…\n3. Nama, Save", "Design board", "Tombol Views menampilkan nama view", H, POS),
+        ("Saved view", "Buka view tersimpan", MEM, "View tersimpan", "1. Ubah ke List, kosongkan search\n2. Views > pilih view", "-", "Board dan search \"design\" kembali", H, POS),
+        ("Saved view", "View default", MEM, "View tersimpan", "1. Klik ⭐ pada view\n2. Reload /tasks", "-", "View terbuka otomatis", M, POS),
+        ("Saved view", "Link filter mengalahkan default", MEM, "Ada view default", "1. Ctrl+K > pilih project", "-", "Tasks terbuka dengan filter project, bukan view default", L, POS),
+        ("Saved view", "View dibagikan", MGR, "-", "1. Save view dengan centang Share", "Team board", "Anggota lain melihat view di \"Shared with the workspace\"", H, POS),
+        ("Saved view", "View pribadi tidak terlihat orang lain", MEM, "View pribadi user A", "1. Login user B\n2. Buka Views", "-", "View user A tidak tampil", H, NEG),
+        ("Saved view", "Hanya pemilik yang mengubah/menghapus", MEM, "View shared milik orang lain", "1. Buka Views", "-", "Tidak ada ikon hapus dan menu Update untuk view orang lain", H, NEG),
+        ("Saved view", "Guest tidak bisa share", GST, "-", "1. Save current view…", "-", "Checkbox Share tidak tampil; view pribadi tersimpan", M, NEG),
+        ("Saved view", "Update view", MEM, "View milik sendiri aktif", "1. Ubah filter\n2. Views > Update \"…\"", "-", "Membuka view lagi memakai filter baru", M, POS),
+    ]),
+    ("TQ", "Tasks - Quick add & Bulk", [
+        ("New task", "Buat task lengkap", MEM, "-", "1. New task\n2. Isi judul, project, 2 assignee, priority, due date, tag\n3. Simpan", "-", "Task tampil; assignee mendapat notifikasi", H, POS),
+        ("New task", "Judul wajib", MEM, "-", "1. New task tanpa judul", "-", "Tidak bisa disimpan", M, NEG),
+        ("Quick add", "Quick add di List", MEM, "-", "1. + Add task di section To Do\n2. Ketik judul, Enter\n3. Ketik judul kedua, Enter", "Quick one, Quick two", "Dua task berstatus To Do; input tetap fokus", H, POS),
+        ("Quick add", "Quick add di Board", MEM, "-", "1. + Add task di kolom Done", "Quick done", "Task muncul di kolom Done", H, POS),
+        ("Quick add", "Mengikuti filter aktif", MEM, "Filter assignee = me, sprint = Sprint 1", "1. Quick add", "-", "Task baru ber-assignee saya dan di Sprint 1 (tetap terlihat)", M, POS),
+        ("Quick add", "Esc menutup", MEM, "-", "1. Buka quick add\n2. Esc", "-", "Input tertutup tanpa membuat task", L, POS),
+        ("Bulk", "Pilih task dan section", MEM, "-", "1. Centang 2 task\n2. Centang checkbox section", "-", "Bar muncul dengan jumlah terpilih yang benar", H, POS),
+        ("Bulk", "Ubah priority massal", MEM, "3 task terpilih", "1. Priority… > Urgent", "-", "3 task jadi Urgent; toast \"Updated 3 tasks\"", H, POS),
+        ("Bulk", "Ubah status massal", MEM, "-", "1. Status… > In Review", "-", "Status berubah; activity tercatat per task", H, POS),
+        ("Bulk", "Status tidak ada di project lain", MEM, "Task dari project status kustom ikut dipilih", "1. Status… > In Progress", "-", "Task lain berubah; task project kustom dilewati dan disebut di toast error", H, NEG),
+        ("Bulk", "Sprint dari project lain", MEM, "Task 2 project dipilih", "1. Sprint… > sprint project A", "-", "Task project B dilewati dengan pesan", M, NEG),
+        ("Bulk", "Tambah/hapus assignee", MEM, "-", "1. Add assignee… > A\n2. Remove assignee… > B", "-", "A ditambahkan, B dilepas di semua task", M, POS),
+        ("Bulk", "Set dan kosongkan due date", MEM, "-", "1. Pilih tanggal di bar", "-", "Due date semua task berubah", M, POS),
+        ("Bulk", "Hapus massal", MEM, "-", "1. Delete\n2. Konfirmasi", "-", "Task dan subtask terhapus; bar hilang", H, POS),
+        ("Bulk", "Guest tidak bisa bulk", GST, "-", "1. Buka List", "-", "Tidak ada checkbox", H, NEG),
+    ]),
+    ("TD", "Task Detail", [
+        ("Panel", "Buka panel dan link", ANY, "-", "1. Klik judul task\n2. Salin URL dan buka di tab baru", "-", "Panel terbuka; URL ?task=ID membuka task yang sama", H, POS),
+        ("Panel", "Ubah field otomatis tersimpan", MEM, "-", "1. Ubah status, priority, tanggal di panel\n2. Reload", "-", "Perubahan tetap tersimpan", H, POS),
+        ("Panel", "Judul kosong ditolak", MEM, "-", "1. Hapus seluruh judul, klik di luar", "-", "Judul kembali ke nilai lama", M, NEG),
+        ("Panel", "Next/previous", ANY, "List berisi ≥2 task", "1. Klik panah bawah/atas di panel", "-", "Task berikutnya/sebelumnya terbuka", L, POS),
+        ("Subtask", "Tambah dan selesaikan subtask", MEM, "-", "1. Tambah subtask\n2. Centang", "-", "Badge x/y subtasks di List terbarui", M, POS),
+        ("Checklist", "Checklist", MEM, "-", "1. Tambah 3 item\n2. Centang 1", "-", "Progres 1/3 tersimpan", M, POS),
+        ("Dependency", "Task menunggu task lain", MEM, "2 task", "1. Tambah \"waiting on\" task B", "-", "Ikon gembok di task A sampai B selesai", M, POS),
+        ("Komentar", "Komentar dengan @mention", MEM, "-", "1. Tulis komentar dengan @nama", "@Admin", "Admin mendapat notifikasi di tab Mentions", H, POS),
+        ("Komentar", "Balas dan resolve komentar", MEM, "-", "1. Reply komentar\n2. Tugaskan ke orang, lalu resolve", "-", "Penulis komentar induk dapat notifikasi; komentar resolved hilang dari My Work", M, POS),
+        ("Lampiran", "Unggah lampiran", MEM, "-", "1. Upload file < 25 MB", "PDF 2 MB", "File tampil dan bisa diunduh", H, POS),
+        ("Lampiran", "File > 25 MB ditolak", MEM, "-", "1. Upload file 26 MB", "26 MB", "Pesan error, tidak tersimpan", M, NEG),
+        ("Aktivitas", "Riwayat perubahan task", ANY, "-", "1. Ubah beberapa field\n2. Lihat Activity", "-", "Tiap perubahan tercatat dengan nama, nilai lama/baru, waktu", M, POS),
+        ("Aksi", "Duplicate, Save as template, Copy link", MEM, "-", "1. Menu ⋯ > Duplicate\n2. Save as template\n3. Copy link", "-", "Salinan dibuat; template tersedia di New task; link tersalin", M, POS),
+        ("Aksi", "Halaman penuh", ANY, "-", "1. Klik ikon halaman penuh", "-", "/tasks/ID terbuka", L, POS),
+        ("Watcher", "Watch task", MEM, "-", "1. Klik ikon mata\n2. User lain mengubah task", "-", "Notifikasi masuk", M, POS),
+        ("Recurring", "Task berulang harian", MEM, "-", "1. New task Repeat = Daily, start hari ini\n2. Tunggu cron 00:05 WIB (atau panggil endpoint cron)", "Daily standup", "Task baru tanggal berikutnya dibuat sekali, menyalin task terakhir", H, POS),
+        ("Recurring", "Cron dipanggil ulang", "Sistem", "Cron sudah jalan hari ini", "1. Panggil spawn-recurring lagi", "-", "Tidak ada duplikat task", H, NEG),
+    ]),
+    ("TIME", "Time Tracking & Timesheet", [
+        ("Timer", "Mulai dan hentikan timer", MEM, "-", "1. ▶ di task\n2. Tunggu 1 menit\n3. ■ di header", "-", "Waktu tercatat di task dan Time", H, POS),
+        ("Timer", "Pindah timer menyimpan waktu", MEM, "Timer task A berjalan", "1. ▶ di task B", "-", "Waktu task A tersimpan; toast menyebut task sebelumnya; timer B berjalan", H, POS),
+        ("Timer", "Waktu manual mundur", MEM, "-", "1. Panel task > tambah waktu\n2. Isi \"1h 30m\" tanggal kemarin", "1h 30m", "Entri 90 menit di tanggal kemarin", H, POS),
+        ("Timer", "Format durasi salah", MEM, "-", "1. Isi durasi \"abc\"", "abc", "Ditolak dengan pesan", M, NEG),
+        ("Timer", "Edit dan hapus entri sendiri", MEM, "-", "1. Edit durasi entri\n2. Hapus entri", "-", "Total waktu task terbarui; tercatat di Activity Log", M, POS),
+        ("Timer", "Tidak bisa ubah entri orang lain", MEM, "Entri milik user lain", "1. Lihat entri di panel", "-", "Tombol edit/hapus tidak tersedia", M, NEG),
+        ("Timesheet", "Rekap per orang per hari", STAFF, "Ada entri waktu", "1. Timesheet\n2. Pilih rentang minggu ini", "-", "Jam per orang per hari dan total benar", H, POS),
+    ]),
+    ("MW", "My Work", [
+        ("My Work", "Pengelompokan task", MEM, "Task saya: due kemarin, hari ini, Jumat, bulan depan, tanpa due", "1. Buka My Work", "-", "Masuk Overdue, Today, This week, Later, No due date", H, POS),
+        ("My Work", "Task selesai tidak tampil", MEM, "Task saya status Done", "1. My Work", "-", "Task Done tidak tampil", M, NEG),
+        ("My Work", "Komentar ditugaskan", MEM, "Komentar ditugaskan ke saya", "1. My Work", "-", "Muncul di \"Comments assigned to you\"; hilang setelah resolved", M, POS),
+        ("My Work", "Buka task", MEM, "-", "1. Klik task", "-", "Panel detail terbuka", M, POS),
+        ("My Work", "Guest tidak punya My Work", GST, "-", "1. Lihat sidebar", "-", "Menu My Work tidak tampil", L, NEG),
+    ]),
+    ("INB", "Inbox & Notifikasi", [
+        ("Bell", "Jumlah belum dibaca", MEM, "Ada notifikasi baru", "1. Lihat ikon lonceng", "-", "Badge angka sesuai jumlah unread", H, POS),
+        ("Bell", "Buka notifikasi", MEM, "-", "1. Klik lonceng\n2. Klik notifikasi", "-", "Task terbuka; notifikasi jadi read", M, POS),
+        ("Inbox", "View all in Inbox", MEM, "-", "1. Lonceng > View all in Inbox", "-", "Halaman /inbox terbuka", M, POS),
+        ("Inbox", "Tab Mentions", MEM, "Ada @mention", "1. Tab Mentions", "-", "Hanya notifikasi mention", H, POS),
+        ("Inbox", "Tab Assigned to me", MEM, "Ditugaskan task baru", "1. Tab Assigned to me", "-", "Notifikasi penugasan tampil", H, POS),
+        ("Inbox", "Tab Unread dan Mark read", MEM, "-", "1. Tab Unread\n2. Mark read satu item\n3. Mark all as read", "-", "Item hilang dari Unread; badge lonceng ikut berkurang", M, POS),
+        ("Inbox", "Load older", MEM, ">50 notifikasi", "1. Scroll ke bawah\n2. Load older", "-", "Notifikasi lama dimuat tanpa duplikat", L, POS),
+        ("Reminder", "Pengingat due today/tomorrow", MEM, "Task saya due hari ini dan besok", "1. Jalankan cron due-reminders (07:00 WIB)\n2. Tab Deadlines", "-", "\"Due today\" dan \"Due tomorrow\" tampil", H, POS),
+        ("Reminder", "Pengingat overdue", MEM, "Task due kemarin, belum selesai", "1. Jalankan cron", "-", "\"Overdue since …\" tampil", H, POS),
+        ("Reminder", "Tidak dobel di hari yang sama", "Sistem", "Cron sudah jalan hari ini", "1. Jalankan cron lagi", "-", "Tidak ada pengingat ganda", H, NEG),
+        ("Reminder", "Task selesai tidak diingatkan", "Sistem", "Task due besok status Done", "1. Jalankan cron", "-", "Tidak ada pengingat", M, NEG),
+        ("Reminder", "Tanpa assignee ke pembuat", "Sistem", "Task tanpa assignee due hari ini", "1. Jalankan cron", "-", "Pembuat task menerima pengingat", M, POS),
+        ("Reminder", "Cron tanpa secret", "Sistem", "-", "1. POST /api/cron/due-reminders tanpa header Authorization", "-", "401 Unauthorized", H, NEG),
+    ]),
+    ("SRC", "Search & Shortcut", [
+        ("Search", "Ctrl+K membuka pencarian", ANY, "-", "1. Tekan Ctrl+K / ⌘K", "-", "Dialog pencarian terbuka; tekan lagi menutup", H, POS),
+        ("Search", "Cari dan buka task", ANY, "-", "1. Ketik judul\n2. Enter", "standup", "Tasks terbuka dengan panel task itu", H, POS),
+        ("Search", "Pilih project/sprint/orang", ANY, "-", "1. Cari nama project\n2. Pilih", "Web Redesign", "Tasks terbuka dengan filter project itu", M, POS),
+        ("Search", "Tombol Search di header", ANY, "-", "1. Klik kotak Search", "-", "Dialog pencarian terbuka", L, POS),
+        ("Search", "Guest tidak melihat People/New task", GST, "-", "1. Ctrl+K", "-", "Tidak ada grup People dan aksi New task", M, NEG),
+        ("Shortcut", "C membuat task", MEM, "-", "1. Tekan C (bukan di input)", "-", "Form New task terbuka", M, POS),
+        ("Shortcut", "G lalu M/I/D/T/B/H", MEM, "-", "1. Tekan G lalu M (ulangi untuk I, D, T, B, H)", "-", "Pindah ke My Work, Inbox, Dashboard, List, Board, Help", M, POS),
+        ("Shortcut", "J/K/E di panel", MEM, "Panel terbuka", "1. J\n2. K\n3. E", "-", "Task berikutnya, sebelumnya, lalu judul siap diedit", M, POS),
+        ("Shortcut", "? daftar shortcut", ANY, "-", "1. Tekan ?", "-", "Dialog Keyboard shortcuts tampil", L, POS),
+        ("Shortcut", "Tidak aktif saat mengetik", MEM, "-", "1. Klik kotak Search tasks\n2. Ketik \"c\" dan \"g\"", "-", "Huruf masuk ke input; tidak ada navigasi", H, NEG),
+    ]),
+    ("ANL", "Dashboard & Analytics", [
+        ("Dashboard", "Statistik ringkas", ANY, "-", "1. Dashboard", "-", "Total, Completed, Completion rate, Hours logged sesuai data", H, POS),
+        ("Analytics", "Filter periode", STAFF, "-", "1. Analytics\n2. Pilih Last 7 days, This month, Custom range", "-", "Angka dan grafik berubah sesuai periode", H, POS),
+        ("Analytics", "Laporan per project", STAFF, "-", "1. Pilih project", "-", "Tabel timesheet, assignee, sprint, overdue tampil", H, POS),
+        ("Analytics", "Ekspor CSV", STAFF, "-", "1. Export CSV", "-", "File CSV terunduh, isi sesuai tabel", M, POS),
+        ("Analytics", "Ekspor PDF", STAFF, "-", "1. Export PDF (juga saat dark mode)", "-", "PDF terunduh dengan latar terang", M, POS),
+    ]),
+    ("ACT", "Activity Log & Team", [
+        ("Activity Log", "Semua perubahan tercatat", LEADS := f"{OWN}/{ADM}/{MGR}", "-", "1. Ubah task\n2. Buka Activity Log", "-", "Entri baru dengan nama, aksi, waktu", H, POS),
+        ("Activity Log", "Task terhapus tetap tercatat", LEADS, "-", "1. Hapus task\n2. Activity Log", "-", "Entri \"deleted\" tampil dengan judul task", H, POS),
+        ("Activity Log", "Filter orang dan project", LEADS, "-", "1. Pilih orang dan project", "-", "Log tersaring", M, POS),
+        ("Team Activity", "Ringkasan per anggota", LEADS, "-", "1. Team Activity", "-", "Task dan jam per anggota tampil", M, POS),
+    ]),
+    ("MBR", "Members & Invite", [
+        ("Invite", "Undang lewat email", f"{OWN}/{ADM}", "SMTP aktif", "1. Members > Invite\n2. Isi email dan role", "qa+1@contoh.com, Member", "Email undangan terkirim; undangan tampil pending", H, POS),
+        ("Invite", "Terima undangan", ANY, "Link undangan", "1. Buka link\n2. Login", "-", "Bergabung ke workspace dengan role sesuai", H, POS),
+        ("Invite", "Link undangan tidak valid", ANY, "-", "1. Buka /accept-invite/xxx", "token salah", "Pesan undangan tidak valid", M, NEG),
+        ("Members", "Ubah role anggota", f"{OWN}/{ADM}", "-", "1. Members\n2. Ubah role member ke Manager", "-", "Role berubah; toast konfirmasi; menu Manager muncul untuk anggota itu", M, POS),
+    ]),
+    ("UI", "Dark mode & Help", [
+        ("Tema", "Ganti ke Dark", ANY, "-", "1. Menu user > Dark", "-", "Seluruh halaman gelap dan tetap terbaca", M, POS),
+        ("Tema", "Tema tersimpan", ANY, "Dark aktif", "1. Reload", "-", "Tetap Dark", L, POS),
+        ("Tema", "System mengikuti OS", ANY, "-", "1. Pilih System\n2. Ubah tema OS", "-", "Tampilan mengikuti OS", L, POS),
+        ("Help", "Panduan dan pencarian", ANY, "-", "1. Help\n2. Cari \"timer\"", "timer", "Hanya bagian yang memuat kata itu tampil", M, POS),
+        ("Help", "Panduan sesuai role", GST, "-", "1. Login guest > Help", "-", "Bagian Analytics, My Work, Members tidak tampil", M, NEG),
+        ("Help", "Release notes dan badge New", ANY, "Versi baru belum dibaca", "1. Lihat badge New di menu Help\n2. Buka tab Release notes", "-", "Versi terbaru di atas; badge New hilang", M, POS),
+        ("Responsif", "Tampilan HP", ANY, "-", "1. Buka di lebar 375px", "-", "Menu jadi drawer; tabel bisa digeser", M, POS),
+    ]),
+]
+
+COLUMNS = [("ID", 10), ("Fitur", 16), ("Skenario", 34), ("Role", 18), ("Prasyarat", 26), ("Langkah", 46),
+           ("Data uji", 18), ("Hasil yang diharapkan", 46), ("Prioritas", 10), ("Tipe", 10), ("Status", 11), ("Catatan", 28)]
+STATUSES = ["Belum", "Lulus", "Gagal", "Blocked"]
+FONT = "Arial"
+HEAD_FILL = PatternFill("solid", fgColor="4F46E5")
+INPUT_FILL = PatternFill("solid", fgColor="FFF9DB")
+THIN = Side(style="thin", color="D9DEE7")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+
+def build(path: Path):
+    wb = Workbook()
+    summary = wb.active
+    summary.title = "Ringkasan"
+    for prefix, name, rows in MODULES:
+        ws = wb.create_sheet(name)
+        for c, (title, width) in enumerate(COLUMNS, 1):
+            cell = ws.cell(1, c, title)
+            cell.font = Font(name=FONT, bold=True, color="FFFFFF")
+            cell.fill = HEAD_FILL
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(c)].width = width
+        for r, row in enumerate(rows, 2):
+            values = [f"{prefix}-{r - 1:03d}", *row, "Belum", ""]
+            for c, v in enumerate(values, 1):
+                cell = ws.cell(r, c, v)
+                cell.font = Font(name=FONT, size=10)
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+                cell.border = BORDER
+                if c >= 11:
+                    cell.fill = INPUT_FILL
+        last = len(rows) + 1
+        dv = DataValidation(type="list", formula1=f'"{",".join(STATUSES)}"', allow_blank=False)
+        ws.add_data_validation(dv)
+        dv.add(f"K2:K{last}")
+        for status, color in (("Lulus", "D1FAE5"), ("Gagal", "FEE2E2"), ("Blocked", "FEF3C7")):
+            ws.conditional_formatting.add(f"K2:K{last}", FormulaRule(formula=[f'$K2="{status}"'], fill=PatternFill("solid", fgColor=color)))
+        ws.freeze_panes = "C2"
+        ws.auto_filter.ref = f"A1:L{last}"
+        ws.row_dimensions[1].height = 22
+
+    s = summary
+    s["A1"] = "SprintHub - Skenario Uji Fungsional"
+    s["A1"].font = Font(name=FONT, bold=True, size=16)
+    notes = [
+        "Cakupan: semua fitur SprintHub sampai v1.10 (lihat Help > Release notes di aplikasi).",
+        "Cara pakai: isi kolom Status (Belum/Lulus/Gagal/Blocked) dan Catatan di tiap sheet modul. Hanya dua kolom kuning itu yang diisi.",
+        "Contoh: Status = Gagal, Catatan = \"Toast tidak muncul; screenshot di tiket #123\".",
+        "Akun uji yang perlu disiapkan: 1 Owner, 1 Admin, 1 Manager, 1 Member, 1 Guest (anggota 1 project saja).",
+        "Data uji: 2 project (satu dengan status kustom), 1 sprint aktif, task dengan berbagai due date, tag, dan assignee.",
+        "Cron (spawn-recurring, due-reminders) bisa dipicu manual: ops/run-cron.sh <job> di server.",
+    ]
+    for i, n in enumerate(notes, 3):
+        s.cell(i, 1, n).font = Font(name=FONT, size=10)
+    head = len(notes) + 4
+    for c, title in enumerate(["Modul", "Jumlah", "Lulus", "Gagal", "Blocked", "Belum", "% Lulus"], 1):
+        cell = s.cell(head, c, title)
+        cell.font = Font(name=FONT, bold=True, color="FFFFFF")
+        cell.fill = HEAD_FILL
+    for i, (_, name, rows) in enumerate(MODULES, head + 1):
+        ref = f"'{name}'!K2:K{len(rows) + 1}"
+        s.cell(i, 1, name)
+        s.cell(i, 2, f"=COUNTA({ref})")
+        for c, status in ((3, "Lulus"), (4, "Gagal"), (5, "Blocked"), (6, "Belum")):
+            s.cell(i, c, f'=COUNTIF({ref},"{status}")')
+        s.cell(i, 7, f"=IF(B{i}=0,0,C{i}/B{i})").number_format = "0%"
+    total = head + len(MODULES) + 1
+    s.cell(total, 1, "Total").font = Font(name=FONT, bold=True)
+    for c in range(2, 7):
+        col = get_column_letter(c)
+        s.cell(total, c, f"=SUM({col}{head + 1}:{col}{total - 1})").font = Font(name=FONT, bold=True)
+    s.cell(total, 7, f"=IF(B{total}=0,0,C{total}/B{total})").number_format = "0%"
+    for row in s.iter_rows(min_row=head + 1, max_row=total):
+        for cell in row:
+            if cell.font.name != FONT:
+                cell.font = Font(name=FONT, size=10, bold=cell.font.bold)
+            cell.border = BORDER
+    s.column_dimensions["A"].width = 34
+    for c in "BCDEFG":
+        s.column_dimensions[c].width = 11
+    wb.calculation.fullCalcOnLoad = True
+    wb.save(path)
+    return sum(len(m[2]) for m in MODULES)
+
+
+if __name__ == "__main__":
+    out = Path(__file__).with_name("SprintHub-Test-Scenarios.xlsx")
+    print(out, build(out), "scenarios")
