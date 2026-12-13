@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.16", date: "2026-12-13", title: "Perbaikan Workspace settings",
+    items: [
+      ["fixed", "Dialog Workspace settings tidak lagi melebar saat integrasi GitHub & GitLab aktif; URL webhook dipotong rapi dan tombol Save changes terlihat utuh."],
+    ],
+  },
+  {
     version: "1.15", date: "2026-12-13", title: "Import dari halaman Tasks",
     items: [
       ["improved", "Tombol Import juga ada di halaman Tasks (Owner, Admin, Manager). Jika filter project aktif, project itu langsung terpilih sebagai tujuan."],

@@ -25,13 +25,13 @@ export default function IntegrationSettings({ orgId }) {
   const row = (label, value) => (
     <div className="flex items-center gap-2">
       <span className="w-16 shrink-0 text-xs text-slate-500">{label}</span>
-      <code className="flex-1 truncate rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">{value}</code>
+      <code className="min-w-0 flex-1 truncate rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">{value}</code>
       <Button type="button" variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => copy(value)} aria-label={`Copy ${label}`}><Copy size={14} /></Button>
     </div>
   );
 
   return (
-    <section className="space-y-3 border-t border-slate-100 pt-4" data-testid="integration-settings">
+    <section className="min-w-0 space-y-3 border-t border-slate-100 pt-4" data-testid="integration-settings">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><GitBranch size={16} /> GitHub & GitLab</span>
         <Switch checked={cfg.enabled} onCheckedChange={(v) => update({ enabled: v })} data-testid="integration-enabled" aria-label="Enable GitHub and GitLab" />

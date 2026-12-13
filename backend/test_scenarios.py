@@ -73,6 +73,7 @@ MODULES = [
         ("Nomor task", "Link ?key=", ANY, "-", "1. Buka /tasks?key=WEB-1", "-", "Panel task WEB-1 terbuka", M, POS),
         ("Nomor task", "Pindah project", MEM, "Task WEB-3", "1. Pindahkan ke project API", "-", "Task dapat nomor API-n; /tasks?key=WEB-3 tetap membuka task itu", M, POS),
         ("Integrasi", "Aktifkan dan buat secret", f"{OWN}/{ADM}", "-", "1. Workspace settings › GitHub & GitLab\n2. Aktifkan\n3. Make a secret", "-", "URL webhook GitHub/GitLab tampil; secret tampil sekali", H, POS),
+        ("Integrasi", "Tampilan dialog", f"{OWN}/{ADM}", "Integrasi aktif", "1. Buka Workspace settings", "-", "Dialog tidak melebar ke samping; URL webhook terpotong dengan …; tombol Save changes terlihat utuh; tombol salin menyalin URL lengkap", L, POS),
         ("Integrasi", "Member tidak bisa mengatur", MEM, "-", "1. Buka Workspace settings", "-", "Bagian GitHub & GitLab tidak tampil", M, NEG),
         ("GitHub", "Ping webhook", "Sistem", "Webhook terpasang", "1. GitHub kirim ping", "-", "Status 200 di GitHub › Recent deliveries", M, POS),
         ("GitHub", "Signature salah ditolak", "Sistem", "-", "1. Ubah secret di GitHub jadi salah\n2. Push", "-", "Delivery gagal 401; tidak ada link baru", H, NEG),

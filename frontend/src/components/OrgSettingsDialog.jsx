@@ -86,7 +86,7 @@ export default function OrgSettingsDialog({ open, onOpenChange }) {
           <DialogTitle>Workspace settings</DialogTitle>
           <DialogDescription>Rename your workspace and upload a logo (resized to 256×256).</DialogDescription>
         </DialogHeader>
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wider text-slate-500 font-medium">Your role</span>
             <Badge variant="secondary" className="capitalize">{currentOrg?.role || "—"}</Badge>
