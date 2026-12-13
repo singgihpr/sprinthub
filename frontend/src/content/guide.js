@@ -1,0 +1,194 @@
+// User guide shown on the Help page, one section per menu or feature.
+// roles: who sees the section (all roles when left out). path: "Open page" link.
+const STAFF = ["owner", "admin", "manager", "member"];
+const LEADS = ["owner", "admin", "manager"];
+
+export const GUIDE = [
+  {
+    id: "mulai", title: "Mulai cepat", path: "/dashboard",
+    intro: "SprintHub mengatur pekerjaan tim dalam workspace. Di dalam workspace ada project, sprint, dan task.",
+    steps: [
+      "Pilih atau buat workspace dari nama workspace di pojok kiri atas.",
+      "Buat project di menu Projects, lalu tambahkan anggotanya.",
+      "Buat sprint di menu Sprints bila tim bekerja per sprint.",
+      "Buat task di menu Tasks dengan tombol \"New task\" atau tekan C.",
+      "Pantau pekerjaan Anda sendiri di My Work, dan notifikasi di Inbox.",
+    ],
+    tips: [
+      "Tekan Ctrl+K (⌘K di Mac) untuk mencari apa saja.",
+      "Tekan ? untuk melihat semua shortcut keyboard.",
+    ],
+  },
+  {
+    id: "my-work", title: "My Work", path: "/my-work", roles: STAFF,
+    intro: "Daftar task terbuka yang ditugaskan ke Anda, diurutkan berdasarkan due date lalu priority.",
+    steps: [
+      "Buka menu My Work, atau tekan G lalu M.",
+      "Task dikelompokkan: Overdue, Today, This week, Later, dan No due date.",
+      "Klik task untuk membuka panel detailnya.",
+      "Bagian \"Comments assigned to you\" berisi komentar yang ditugaskan ke Anda dan belum di-resolve.",
+    ],
+  },
+  {
+    id: "inbox", title: "Inbox dan notifikasi", path: "/inbox",
+    intro: "Semua notifikasi Anda: komentar, @mention, penugasan, perubahan task yang Anda ikuti, dan pengingat deadline.",
+    steps: [
+      "Ikon lonceng di kanan atas menampilkan notifikasi terbaru dan jumlah yang belum dibaca.",
+      "Klik \"View all in Inbox\" atau tekan G lalu I untuk membuka Inbox.",
+      "Pilih tab: All, Unread, Mentions, Assigned to me, atau Deadlines.",
+      "Klik notifikasi untuk membuka task-nya. Notifikasi itu otomatis ditandai sudah dibaca.",
+      "Gunakan \"Mark read\" per item atau \"Mark all as read\".",
+    ],
+    tips: [
+      "Pengingat deadline dikirim setiap hari jam 07:00 WIB untuk task yang jatuh tempo hari ini, besok, atau yang baru terlambat sejak kemarin.",
+      "Pengingat dikirim ke assignee. Task tanpa assignee mengirim pengingat ke pembuatnya.",
+      "Anda menerima notifikasi untuk task yang Anda tangani atau ikuti (watch). Klik ikon mata di panel task untuk mengikuti.",
+    ],
+  },
+  {
+    id: "dashboard", title: "Dashboard", path: "/dashboard",
+    intro: "Ringkasan workspace: total task, task selesai, completion rate, jam tercatat, tren produktivitas, dan sebaran status.",
+    steps: [
+      "Buka menu Dashboard, atau tekan G lalu D.",
+      "Arahkan kursor ke angka untuk melihat penjelasannya.",
+    ],
+  },
+  {
+    id: "tasks-views", title: "Tasks: tampilan", path: "/tasks",
+    intro: "Menu Tasks menampilkan task dalam lima tampilan.",
+    steps: [
+      "List: tabel task per status. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan.",
+      "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status.",
+      "Gantt: garis waktu dari start date sampai due date, dengan panah dependency.",
+      "Calendar: task pada due date-nya. Geser task ke hari lain untuk mengubah due date; start date ikut bergeser.",
+      "Workload: beban kerja per orang.",
+    ],
+    tips: ["G lalu T membuka List, G lalu B membuka Board."],
+  },
+  {
+    id: "tasks-filter", title: "Tasks: filter dan saved views", path: "/tasks",
+    intro: "Persempit daftar task dan simpan kombinasi filter yang sering dipakai.",
+    steps: [
+      "Gunakan filter project, status, sprint, tag, assignee, dan kotak \"Search tasks…\".",
+      "Pilih beberapa tag, lalu pilih \"Any tag\" (punya salah satu) atau \"All tags\" (punya semuanya).",
+      "Klik tombol \"Views\" lalu \"Save current view…\". Beri nama, dan centang \"Share with everyone in this workspace\" bila ingin dibagikan.",
+      "Buka view tersimpan dari menu \"Views\". Pilih \"Update …\" untuk menyimpan filter terbaru ke view itu.",
+      "Klik ⭐ di samping view agar view itu terbuka otomatis saat membuka Tasks di browser ini.",
+    ],
+    tips: [
+      "Hanya pembuat view yang bisa mengubah atau menghapusnya.",
+      "Guest hanya bisa menyimpan view pribadi.",
+    ],
+  },
+  {
+    id: "tasks-create", title: "Tasks: membuat dan mengubah banyak task", path: "/tasks", roles: STAFF,
+    intro: "Buat task dengan cepat dan ubah banyak task sekaligus.",
+    steps: [
+      "\"New task\" atau tombol C membuka form lengkap: judul, deskripsi, project, sprint, beberapa assignee, priority, tanggal, tag, dan pengulangan.",
+      "Quick add: klik \"+ Add task\" di bawah section List atau kolom Board, ketik judul, tekan Enter. Ulangi untuk task berikutnya; Esc untuk berhenti.",
+      "Task dari quick add mengikuti status section tersebut serta filter project, assignee, sprint, dan tag yang aktif.",
+      "Edit massal: di List, centang task (atau centang section untuk memilih semua di status itu). Bar di bawah layar muncul.",
+      "Dari bar itu, ubah Status, Priority, Sprint, tambah atau hapus assignee, set due date, atau Delete.",
+    ],
+    tips: [
+      "Edit massal maksimal 200 task sekali jalan.",
+      "Task yang tidak bisa diubah (misalnya status tidak ada di project-nya, atau sprint milik project lain) dilewati dan disebutkan di notifikasi.",
+    ],
+  },
+  {
+    id: "task-detail", title: "Panel detail task", path: "/tasks",
+    intro: "Klik judul task untuk membuka panel detail di sisi kanan. Link panel bisa dibagikan.",
+    steps: [
+      "Ubah judul, status, assignee, priority, tipe, tag, project, sprint, tanggal, estimasi, dan sprint points langsung di panel. Perubahan tersimpan otomatis.",
+      "Tambahkan subtask dan checklist untuk memecah pekerjaan.",
+      "Tambahkan dependency (\"waiting on\" / \"blocking\"). Task yang masih menunggu ditandai ikon gembok.",
+      "Tulis komentar. Ketik @ untuk menyebut anggota; balas komentar; tugaskan komentar ke seseorang dan tandai resolved bila selesai.",
+      "Unggah lampiran (maksimal 25 MB per file).",
+      "Lihat riwayat perubahan di bagian Activity.",
+      "Menu ⋯ berisi aksi lain: Copy link, Duplicate, Save as template, dan Delete task. Ikon panah melebar membuka task di halaman penuh.",
+    ],
+    tips: [
+      "J / K membuka task berikutnya / sebelumnya, E langsung mengedit judul.",
+      "Pilih Repeat (Daily, Weekly, Monthly) saat membuat task agar task berikutnya dibuat otomatis setiap tengah malam WIB.",
+    ],
+  },
+  {
+    id: "time", title: "Time tracking dan Timesheet", path: "/timesheet", roles: STAFF,
+    intro: "Catat waktu kerja per task dan lihat rekapnya.",
+    steps: [
+      "Klik ▶ pada task (di List atau panel) untuk memulai timer. Timer berjalan terlihat di header.",
+      "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
+      "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",
+      "Edit atau hapus catatan waktu milik Anda dari panel task.",
+      "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih.",
+    ],
+  },
+  {
+    id: "projects", title: "Projects", path: "/projects",
+    intro: "Project mengelompokkan task, anggota, status, dan field kustom.",
+    steps: [
+      "Owner, Admin, dan Manager membuat project dengan nama dan key singkat (mis. WEB).",
+      "Atur status project: Planning, Active, On Hold, atau Archived.",
+      "Tambahkan anggota project. Member dan Guest hanya melihat project tempat mereka ditambahkan.",
+      "Atur workflow: status kustom (minimal satu status \"done\") dan field kustom per project.",
+    ],
+  },
+  {
+    id: "sprints", title: "Sprints", path: "/sprints",
+    intro: "Sprint adalah periode kerja dalam satu project.",
+    steps: [
+      "Buat sprint dengan nama, project, tanggal mulai, dan tanggal selesai.",
+      "Ubah status sprint (Planned, Active, Completed), edit, atau hapus.",
+      "Buka burndown untuk melihat sisa pekerjaan per hari, dalam task atau sprint points.",
+      "Task dari sprint yang dihapus kembali ke backlog dengan label \"from <nama sprint>\".",
+    ],
+  },
+  {
+    id: "team", title: "Team Activity dan Activity Log", path: "/activity", roles: LEADS,
+    intro: "Pantau aktivitas tim di seluruh workspace.",
+    steps: [
+      "Team Activity: ringkasan task dan jam per anggota.",
+      "Activity Log: semua perubahan task (siapa, apa, kapan), termasuk catatan waktu dan task yang sudah dihapus.",
+      "Gunakan filter orang dan project untuk mempersempit log.",
+    ],
+  },
+  {
+    id: "members", title: "Members dan role", path: "/members", roles: STAFF,
+    intro: "Setiap orang punya satu role per workspace.",
+    steps: [
+      "Owner: kontrol penuh, termasuk mengatur Owner lain.",
+      "Admin: mengelola anggota, pengaturan, dan semua project.",
+      "Manager: membuat project dan sprint, melihat aktivitas tim.",
+      "Member: mengerjakan task di project tempat ia ditambahkan.",
+      "Guest / Client: hanya melihat dan berkomentar di project-nya; tidak bisa mengubah task.",
+      "Owner dan Admin mengundang anggota lewat email dan mengubah role dari halaman Members.",
+    ],
+  },
+  {
+    id: "analytics", title: "Analytics dan laporan", path: "/analytics", roles: STAFF,
+    intro: "Statistik workspace per periode, dan laporan per project.",
+    steps: [
+      "Pilih periode: Last 7 days, Last 30 days, This month, Last month, This year, atau Custom range.",
+      "Pilih project untuk laporan lengkap: timesheet, beban per assignee, sprint, dan task terlambat.",
+      "Ekspor laporan ke CSV atau PDF.",
+    ],
+  },
+  {
+    id: "search", title: "Pencarian dan shortcut keyboard",
+    intro: "Kerjakan semuanya lebih cepat tanpa mouse.",
+    steps: [
+      "Ctrl+K / ⌘K, atau kotak Search di header, mencari task, project, sprint, orang, dan halaman.",
+      "Pilih project, sprint, atau orang untuk membuka Tasks dengan filter tersebut.",
+    ],
+    shortcuts: true,
+  },
+  {
+    id: "tampilan", title: "Dark mode dan profil", path: "/profile",
+    intro: "Atur tampilan dan data diri Anda.",
+    steps: [
+      "Klik nama Anda di kiri bawah, lalu pilih Light, Dark, atau System.",
+      "Pilih Profile untuk mengubah nama dan foto.",
+      "Pilih \"What's new\" untuk membaca catatan rilis terbaru.",
+    ],
+  },
+];

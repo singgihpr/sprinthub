@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckSquare, FolderOpen, Rocket, User, Plus, House, ListChecks, Timer, ChartBar, ClockCounterClockwise, Tray, Target } from "@phosphor-icons/react";
+import { CheckSquare, FolderOpen, Rocket, User, Plus, House, ListChecks, Timer, ChartBar, ClockCounterClockwise, Tray, Question, Target } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -15,6 +15,7 @@ const PAGES = [
   { to: "/timesheet", label: "Timesheet", icon: Timer, hide: ["guest"] },
   { to: "/activity", label: "Activity Log", icon: ClockCounterClockwise, only: ["owner", "admin", "manager"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar, hide: ["guest"] },
+  { to: "/help", label: "Help", icon: Question },
 ];
 
 // Ctrl+K / ⌘K: jump to a task, project, sprint, person or page. `open` is controlled by AppShell.

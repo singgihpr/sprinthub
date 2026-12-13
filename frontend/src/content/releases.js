@@ -1,0 +1,106 @@
+// Release notes shown on the Help page, newest first. Add a new entry at the top for each
+// release; the "New" badge in the menu shows until the user has seen RELEASES[0].
+export const RELEASES = [
+  {
+    version: "1.10", date: "2026-12-13", title: "Panduan dan catatan rilis di aplikasi",
+    items: [
+      ["new", "Menu Help: panduan setiap menu dan fitur, lengkap dengan pencarian."],
+      ["new", "Release notes di dalam aplikasi. Badge \"New\" muncul saat ada versi baru."],
+      ["new", "Shortcut G lalu H membuka Help; \"What's new\" ada di menu user."],
+    ],
+  },
+  {
+    version: "1.9", date: "2026-12-13", title: "Saved views, shortcut keyboard, dan dark mode",
+    items: [
+      ["new", "Saved views di Tasks: simpan layout, grouping, filter, dan pencarian. Bisa pribadi atau dibagikan ke workspace."],
+      ["new", "Bintangi satu view agar terbuka otomatis saat membuka Tasks."],
+      ["new", "Shortcut keyboard: C (task baru), G lalu M/I/D/T/B, J/K dan E di panel task, ? untuk daftar shortcut."],
+      ["new", "Dark mode: pilih Light, Dark, atau System di menu user."],
+    ],
+  },
+  {
+    version: "1.8", date: "2026-12-13", title: "Inbox, pengingat deadline, drag & drop Calendar, edit massal",
+    items: [
+      ["new", "Halaman Inbox dengan tab All, Unread, Mentions, Assigned to me, dan Deadlines."],
+      ["new", "Pengingat deadline setiap hari jam 07:00 WIB untuk task yang jatuh tempo hari ini, besok, atau baru terlambat."],
+      ["new", "Calendar: geser task ke hari lain untuk mengubah due date."],
+      ["new", "Edit massal di List: centang beberapa task, lalu ubah status, priority, sprint, assignee, due date, atau hapus."],
+      ["fixed", "Calendar tidak lagi menampilkan task bergeser satu hari di zona WIB."],
+    ],
+  },
+  {
+    version: "1.7", date: "2026-12-13", title: "My Work, pencarian Ctrl+K, quick add",
+    items: [
+      ["new", "My Work: task milik Anda dikelompokkan Overdue, Today, This week, Later, dan No due date, plus komentar yang ditugaskan ke Anda."],
+      ["new", "Pencarian global Ctrl+K / ⌘K untuk task, project, sprint, orang, dan halaman."],
+      ["new", "Quick add: \"+ Add task\" di setiap section List dan kolom Board."],
+    ],
+  },
+  {
+    version: "1.6", date: "2026-12-13", title: "Timesheet, laporan project, Activity Log",
+    items: [
+      ["new", "Activity Log workspace: siapa mengubah apa dan kapan, tetap tersimpan meski task dihapus."],
+      ["new", "Pilih beberapa assignee saat membuat task."],
+      ["new", "Halaman Timesheet: catatan waktu per orang per hari."],
+      ["new", "Laporan per project di Analytics: timesheet, assignee, sprint, dan task terlambat. Bisa diekspor ke CSV dan PDF."],
+      ["improved", "Menu Analytics disembunyikan untuk guest."],
+      ["fixed", "Waktu tidak hilang saat berpindah timer; catatan waktu bisa diedit, dihapus, dan diisi mundur."],
+    ],
+  },
+  {
+    version: "1.5", date: "2026-12-12", title: "Panel detail task dan fitur kolaborasi",
+    items: [
+      ["new", "Panel detail task lengkap: subtask, checklist, dan riwayat aktivitas per task."],
+      ["new", "Banyak assignee, watcher, notifikasi, tag, dan aksi task (duplikat, template)."],
+      ["new", "Dependency antar task, komentar dengan @mention dan balasan, deskripsi rich text."],
+      ["new", "Status dan field kustom per project, serta sprint points."],
+      ["new", "Lampiran file hingga 25 MB per file, disimpan di server."],
+      ["new", "Group by tag dan filter beberapa tag dengan mode Any/All."],
+      ["new", "Task berulang (harian, mingguan, bulanan) yang dibuat otomatis."],
+      ["improved", "Backup harian untuk lampiran."],
+    ],
+  },
+  {
+    version: "1.4", date: "2026-12-11", title: "Role, akses guest, dan tampilan responsif",
+    items: [
+      ["new", "Role Owner, Admin, Manager, Member, dan Guest / Client."],
+      ["new", "Task bisa diklik dan dibuka langsung lewat link."],
+      ["improved", "Tampilan menyesuaikan layar HP dan tablet."],
+      ["improved", "Branding baru SprintHub."],
+    ],
+  },
+  {
+    version: "1.3", date: "2026-10-08", title: "Undangan lewat email",
+    items: [["new", "Undang anggota baru lewat email; mereka bergabung dari link undangan."]],
+  },
+  {
+    version: "1.2", date: "2026-09-07", title: "Kelola sprint dan dropdown yang bisa dicari",
+    items: [
+      ["new", "Edit dan hapus sprint, opsi sprint otomatis."],
+      ["improved", "Dropdown bisa dicari; tooltip di Dashboard dan statistik tim."],
+      ["improved", "Deployment dengan Docker."],
+    ],
+  },
+  {
+    version: "1.1", date: "2026-08-31", title: "Filter, profil, dan ekspor laporan",
+    items: [
+      ["new", "Filter task, status project, dan status sprint."],
+      ["new", "Edit workspace dan profil pengguna."],
+      ["new", "Filter periode Analytics dan ekspor laporan ke CSV dan PDF."],
+      ["new", "Group by project di daftar task."],
+      ["new", "Anggota project dan visibilitas task."],
+    ],
+  },
+  {
+    version: "1.0", date: "2026-08-28", title: "Rilis pertama SprintHub",
+    items: [
+      ["new", "Project, sprint, dan task."],
+      ["new", "Tampilan List, Board, Gantt, Calendar, dan Workload."],
+      ["new", "Time tracking dengan timer per task."],
+      ["new", "Dashboard dan Team Activity."],
+    ],
+  },
+];
+
+export const LATEST_VERSION = RELEASES[0].version;
+export const RELEASE_SEEN_KEY = "release_seen";

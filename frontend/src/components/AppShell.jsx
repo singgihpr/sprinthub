@@ -12,16 +12,17 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, ChartBar, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
 import NotificationBell from "@/components/NotificationBell";
 import CommandPalette from "@/components/CommandPalette";
+import { LATEST_VERSION, RELEASE_SEEN_KEY } from "@/content/releases";
 import OrgSettingsDialog from "@/components/OrgSettingsDialog";
 
 // Shortcuts shown by "?"; the keys are handled below and in TaskDetailPanel.
-const SHORTCUTS = [
+export const SHORTCUTS = [
   ["⌘ K / Ctrl K", "Search"],
   ["C", "New task"],
   ["G then M", "Go to My Work"],
@@ -29,12 +30,13 @@ const SHORTCUTS = [
   ["G then D", "Go to Dashboard"],
   ["G then T", "Go to Tasks (List)"],
   ["G then B", "Go to Tasks (Board)"],
+  ["G then H", "Go to Help"],
   ["J / K", "Next / previous task in the task panel"],
   ["E", "Edit the title in the task panel"],
   ["Esc", "Close"],
   ["?", "Show these shortcuts"],
 ];
-const GO = { m: "/my-work", i: "/inbox", d: "/dashboard", t: "/tasks?view=list", b: "/tasks?view=board" };
+const GO = { m: "/my-work", i: "/inbox", d: "/dashboard", t: "/tasks?view=list", b: "/tasks?view=board", h: "/help" };
 
 const NAV = [
   { to: "/my-work", label: "My Work", icon: Target, roles: ["owner", "admin", "manager", "member"] },
@@ -48,6 +50,7 @@ const NAV = [
   { to: "/activity", label: "Activity Log", icon: ClockCounterClockwise, roles: ["owner", "admin", "manager"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "admin", "manager", "member"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar, roles: ["owner", "admin", "manager", "member"] },
+  { to: "/help", label: "Help", icon: Question },
 ];
 
 export default function AppShell() {
@@ -61,6 +64,13 @@ export default function AppShell() {
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on small screens
   const [searchOpen, setSearchOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  // "New" on Help until this version's release notes have been opened.
+  const [releaseNew, setReleaseNew] = useState(() => localStorage.getItem(RELEASE_SEEN_KEY) !== LATEST_VERSION);
+  useEffect(() => {
+    const seen = () => setReleaseNew(false);
+    window.addEventListener("release-seen", seen);
+    return () => window.removeEventListener("release-seen", seen);
+  }, []);
   const { theme, setTheme } = useTheme();
   const gPressed = useRef(0);
   const role = currentOrg?.role;
@@ -150,6 +160,9 @@ export default function AppShell() {
             >
               <it.icon size={18} weight="duotone" />
               {it.label}
+              {it.to === "/help" && releaseNew && (
+                <span className="ml-auto rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white" data-testid="help-new-badge">New</span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -173,6 +186,9 @@ export default function AppShell() {
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => nav("/profile")} data-testid="profile-menu">
                 <UserCircle size={16} className="mr-2" /> Profile
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => nav("/help?tab=releases")} data-testid="whats-new-menu">
+                <Sparkle size={16} className="mr-2" /> What's new
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setKeysOpen(true)} data-testid="shortcuts-menu">
                 <Keyboard size={16} className="mr-2" /> Keyboard shortcuts
