@@ -179,6 +179,10 @@ MODULES = [
         ("Bulk", "Guest tidak bisa bulk", GST, "-", "1. Buka List", "-", "Tidak ada checkbox", H, NEG),
     ]),
     ("TD", "Task Detail", [
+        ("Jadwal", "Peringatan jadwal dependency", MEM, "Task A due 20 Des; task B 18-19 Des menunggu A", "1. Buka task B", "-", "Peringatan merah \"Starts before A is due\" di bawah Dates; ikon merah di List; panah Gantt merah", H, POS),
+        ("Jadwal", "Shift dates", MEM, "Seperti di atas", "1. Klik \"Shift dates\"", "-", "Task B menjadi 20-21 Des (durasi tetap); peringatan hilang", H, POS),
+        ("Jadwal", "Mulai di hari due date", MEM, "Task B mulai 20 Des", "1. Buka task B", "-", "Tidak ada peringatan", M, POS),
+        ("Jadwal", "Dependency selesai atau tanpa due date", MEM, "Task A Done, atau A tanpa due date", "1. Buka task B", "-", "Tidak ada peringatan", M, NEG),
         ("Panel", "Buka panel dan link", ANY, "-", "1. Klik judul task\n2. Salin URL dan buka di tab baru", "-", "Panel terbuka; URL ?task=ID membuka task yang sama", H, POS),
         ("Panel", "Ubah field otomatis tersimpan", MEM, "-", "1. Ubah status, priority, tanggal di panel\n2. Reload", "-", "Perubahan tetap tersimpan", H, POS),
         ("Panel", "Judul kosong ditolak", MEM, "-", "1. Hapus seluruh judul, klik di luar", "-", "Judul kembali ke nilai lama", M, NEG),

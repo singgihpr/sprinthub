@@ -2,6 +2,15 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.19", date: "2026-12-14", title: "Validasi jadwal dependency",
+    items: [
+      ["new", "Panel task menampilkan peringatan merah bila task mulai sebelum task yang ditunggunya (Waiting on) jatuh tempo. Mulai di hari yang sama dengan due date-nya diperbolehkan."],
+      ["new", "Tombol \"Shift dates\" memindahkan start date ke due date task yang ditunggu, dengan durasi task tetap."],
+      ["improved", "List menandai task yang jadwalnya bentrok dengan ikon peringatan merah; di bagian Blocking tampil keterangan \"starts before this is due\"."],
+      ["improved", "Panah dependency di Gantt berwarna merah dengan aturan yang sama; task atau dependency yang sudah selesai tidak dianggap bentrok."],
+    ],
+  },
+  {
     version: "1.18", date: "2026-12-13", title: "Subtask di bawah parent-nya",
     items: [
       ["improved", "List: subtask tampil menjorok di bawah parent task-nya, apa pun statusnya. Klik ▾/▸ di samping parent untuk melipat atau membuka subtask."],

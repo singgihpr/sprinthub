@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
-import { Play, Trash, PencilSimple, CaretDown, CaretRight, FolderOpen, Eye, Lock } from "@phosphor-icons/react";
+import { Play, Trash, PencilSimple, CaretDown, CaretRight, FolderOpen, Eye, Lock, WarningCircle } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
@@ -11,7 +11,7 @@ import QuickAdd from "@/components/QuickAdd";
 import BulkBar from "@/components/BulkBar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { timerSwitchedMessage, assigneesOf, blockersOf, isDone, statusMeta, unionStatuses, taskKey } from "@/lib/tasks";
+import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, unionStatuses, taskKey } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -98,6 +98,12 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           {!isDone(t) && blockersOf(t, taskMap).length > 0 && (
             <span className="inline-flex align-middle ml-1.5 text-amber-600" title={`Waiting on ${blockersOf(t, taskMap).map((b) => b.title).join(", ")}`}>
               <Lock size={13} weight="fill" aria-label="Blocked" />
+            </span>
+          )}
+          {scheduleClashesOf(t, taskMap).length > 0 && (
+            <span className="inline-flex align-middle ml-1.5 text-red-600" data-testid={`clash-${t.task_id}`}
+              title={scheduleClashesOf(t, taskMap).map((d) => `Starts before ${d.title} is due`).join(", ")}>
+              <WarningCircle size={13} weight="fill" aria-label="Schedule clash" />
             </span>
           )}
           {(t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}

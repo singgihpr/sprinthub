@@ -146,6 +146,25 @@ export const timerSwitchedMessage = (data) =>
 // A task is blocked while any task it waits on is not done.
 export const blockersOf = (t, taskMap) => (t.blocked_by || []).map((id) => taskMap[id]).filter((x) => x && !isDone(x));
 
+// Tasks this one waits on that are due after it starts (starting the same day is fine).
+// ISO dates compare correctly as strings. A task without a start date uses its due date.
+export const scheduleClashesOf = (t, taskMap) => {
+  const start = t.start_date || t.due_date;
+  if (!start || isDone(t)) return [];
+  return (t.blocked_by || []).map((id) => taskMap[id])
+    .filter((d) => d && !isDone(d) && d.due_date && start < d.due_date);
+};
+
+// New dates that start the task when its last clashing dependency is due, keeping its length.
+export function shiftAfter(t, clashes) {
+  const start = clashes.map((d) => d.due_date).sort().pop();
+  if (!t.start_date) return { start_date: t.start_date ?? null, due_date: start };
+  if (!t.due_date) return { start_date: start, due_date: null };
+  const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  const due = new Date(day(start) + (day(t.due_date) - day(t.start_date))).toISOString().slice(0, 10);
+  return { start_date: start, due_date: due };
+}
+
 // Descriptions written before rich text are plain text: show them as paragraphs.
 export function toHtml(text) {
   if (!text) return "";

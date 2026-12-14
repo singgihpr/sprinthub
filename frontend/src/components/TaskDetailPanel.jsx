@@ -22,10 +22,10 @@ import TaskDevLinks from "@/components/TaskDevLinks";
 import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
+import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, scheduleClashesOf, shiftAfter, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
-  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock, PencilSimple,
+  CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock, PencilSimple, WarningCircle,
 } from "@phosphor-icons/react";
 
 const PRIORITY = ["low", "medium", "high", "urgent"].map((v) => ({ value: v, label: cap(v) }));
@@ -135,6 +135,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
   const waitingOn = (t.blocked_by || []).map((id) => taskMap[id]).filter(Boolean);
   const blocking = allTasks.filter((x) => (x.blocked_by || []).includes(t.task_id));
   const blockers = blockersOf(t, taskMap);
+  const clashes = scheduleClashesOf(t, taskMap);
   const linkable = (exclude) => allTasks
     .filter((x) => x.task_id !== t.task_id && !exclude.some((e) => e.task_id === x.task_id))
     .map((x) => ({ value: x.task_id, label: x.title }));
@@ -381,6 +382,21 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                   <span className="text-slate-400">→</span>
                   <Input type="date" value={t.due_date || ""} onChange={(e) => save({ due_date: e.target.value || null })} className="h-9" aria-label="Due date" />
                 </div>
+                {clashes.length > 0 && (
+                  <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300" data-testid="schedule-clash">
+                    {clashes.map((d) => (
+                      <div key={d.task_id} className="flex items-start gap-1.5">
+                        <WarningCircle size={14} weight="fill" className="mt-px shrink-0" />
+                        <span>Starts before <b>{d.title}</b> is due ({d.due_date})</span>
+                      </div>
+                    ))}
+                    {canEdit && (
+                      <Button type="button" size="sm" variant="outline" className="mt-2 h-7 text-xs" onClick={() => save(shiftAfter(t, clashes))} data-testid="shift-dates">
+                        Shift dates
+                      </Button>
+                    )}
+                  </div>
+                )}
               </Field>
               <Field label="Estimate">
                 <Input type="number" step="0.5" min="0" value={t.estimate_hours ?? 0} className="h-9 w-28"
@@ -448,6 +464,9 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                     <div key={x.task_id} className="group flex items-center gap-2 text-sm">
                       <span className={`h-2 w-2 rounded-full shrink-0 ${isDone(x) ? "bg-emerald-500" : "bg-amber-500"}`} title={statusMeta(x, projectMap).label} />
                       <button type="button" onClick={() => onOpenTask?.(x)} className={`truncate text-left hover:text-indigo-600 hover:underline ${isDone(x) ? "text-slate-400 line-through" : "text-slate-800"}`}>{x.title}</button>
+                      {g.key === "blocking" && scheduleClashesOf(x, { ...taskMap, [t.task_id]: t }).some((d) => d.task_id === t.task_id) && (
+                        <span className="shrink-0 text-xs text-red-600" data-testid={`blocking-clash-${x.task_id}`}>starts before this is due</span>
+                      )}
                       {canEdit && (
                         <button type="button" onClick={() => g.remove(x)} className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-400 hover:text-red-600" aria-label={`Remove ${x.title}`}><X size={14} /></button>
                       )}

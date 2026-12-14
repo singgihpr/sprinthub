@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 
-import { statusMeta } from "@/lib/tasks";
+import { statusMeta, isDone } from "@/lib/tasks";
 
 function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000);
@@ -67,16 +67,17 @@ export default function GanttView({ tasks, projects = [], onEdit }) {
               const y1 = rowOf[id] * ROW + ROW / 2;
               const x2 = LABEL + daysBetween(start, t.start_date) * DAY + 4;
               const y2 = rowOf[t.task_id] * ROW + ROW / 2;
-              // Starts before the task it waits on ends: route around and show it in red.
-              const clash = x2 < x1 + 16;
+              // Bars overlap: route around. Red only when it starts before the task it waits on is due.
+              const overlap = x2 < x1 + 16;
+              const clash = !isDone(t) && !isDone(from) && t.start_date < from.due_date;
               const gap = y2 > y1 ? ROW / 2 : -ROW / 2;
-              const d = clash
+              const d = overlap
                 ? `M${x1},${y1} h8 V${y1 + gap} H${x2 - 8} V${y2} H${x2}`
                 : `M${x1},${y1} H${x1 + 8} V${y2} H${x2}`;
               return (
                 <path key={`${id}-${t.task_id}`} d={d} fill="none" stroke={clash ? "#DC2626" : "#64748B"} strokeWidth="1.5"
                   markerEnd={clash ? "url(#gantt-arrow-clash)" : "url(#gantt-arrow)"} data-testid={`gantt-dep-${id}-${t.task_id}`}>
-                  <title>{`${t.title} waits on ${from.title}${clash ? " but starts before it ends" : ""}`}</title>
+                  <title>{`${t.title} waits on ${from.title}${clash ? " but starts before it is due" : ""}`}</title>
                 </path>
               );
             }))}

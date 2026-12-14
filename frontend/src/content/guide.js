@@ -60,7 +60,7 @@ export const GUIDE = [
     steps: [
       "List: tabel task per status. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
       "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status. Klik label \"x/y subtasks\" di kartu untuk melihat subtask-nya.",
-      "Gantt: garis waktu dari start date sampai due date, dengan panah dependency.",
+      "Gantt: garis waktu dari start date sampai due date, dengan panah dependency. Panah merah berarti task mulai sebelum task yang ditunggunya jatuh tempo.",
       "Calendar: task pada due date-nya. Geser task ke hari lain untuk mengubah due date; start date ikut bergeser.",
       "Workload: beban kerja per orang.",
     ],
@@ -103,6 +103,7 @@ export const GUIDE = [
       "Ubah judul, status, assignee, priority, tipe, tag, project, sprint, tanggal, estimasi, dan sprint points langsung di panel. Perubahan tersimpan otomatis.",
       "Tambahkan subtask dan checklist untuk memecah pekerjaan.",
       "Tambahkan dependency (\"waiting on\" / \"blocking\"). Task yang masih menunggu ditandai ikon gembok.",
+      "Jika start date task lebih awal dari due date task yang ditunggunya, muncul peringatan merah di bawah Dates (dan ikon merah di List). Klik \"Shift dates\" untuk memindahkan jadwal ke setelahnya; durasi task tetap. Mulai di hari yang sama dengan due date-nya diperbolehkan.",
       "Tulis komentar. Ketik @ untuk menyebut anggota; balas komentar; tugaskan komentar ke seseorang dan tandai resolved bila selesai.",
       "Unggah lampiran (maksimal 25 MB per file).",
       "Lihat riwayat perubahan di bagian Activity.",
