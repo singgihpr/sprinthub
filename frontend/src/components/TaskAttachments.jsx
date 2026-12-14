@@ -25,14 +25,15 @@ function Thumb({ url }) {
     : <span className="h-10 w-10 rounded bg-slate-100 inline-flex items-center justify-center"><FileImage size={18} className="text-slate-400" /></span>;
 }
 
-export default function TaskAttachments({ taskId, members, canEdit, onChanged }) {
+// Files of a task, or of any other owner whose attachments API lives at `base` (e.g. a doc).
+export default function TaskAttachments({ taskId, base: basePath, members, canEdit, onChanged }) {
   const { currentOrg } = useOrg();
   const { user } = useAuth();
   const [items, setItems] = useState([]);
   const [uploading, setUploading] = useState(null); // { name, pct }
   const [dragOver, setDragOver] = useState(false);
   const input = useRef(null);
-  const base = `/orgs/${currentOrg.org_id}/tasks/${taskId}/attachments`;
+  const base = basePath || `/orgs/${currentOrg.org_id}/tasks/${taskId}/attachments`;
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const isAdmin = ["owner", "admin"].includes(currentOrg?.role);
 

@@ -2,6 +2,14 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.20", date: "2026-12-14", title: "Lampiran di Docs",
+    items: [
+      ["new", "Setiap halaman doc punya bagian Attachments: klik Upload atau seret file ke sana untuk melampirkan PDF, Word, Excel, gambar, dan file lain (maksimal 25 MB per file)."],
+      ["new", "Gambar tampil dengan pratinjau; PDF dan gambar terbuka di tab baru, file lain terunduh."],
+      ["new", "Akses mengikuti dokumen: guest yang bisa membaca dokumen bisa membuka lampirannya, tetapi tidak bisa mengunggah. Lampiran hanya bisa dihapus oleh pengunggah, Owner, atau Admin."],
+    ],
+  },
+  {
     version: "1.19", date: "2026-12-14", title: "Validasi jadwal dependency",
     items: [
       ["new", "Panel task menampilkan peringatan merah bila task mulai sebelum task yang ditunggunya (Waiting on) jatuh tempo. Mulai di hari yang sama dengan due date-nya diperbolehkan."],

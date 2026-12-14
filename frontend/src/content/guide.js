@@ -135,12 +135,14 @@ export const GUIDE = [
       "Ubah Location atau Parent page untuk memindahkan dokumen. Sub-halaman ikut pindah.",
       "Tautkan task lewat \"Link a task…\". Dokumen itu lalu tampil di panel task.",
       "Klik History untuk melihat 50 versi terakhir dan mengembalikan versi lama dengan Restore.",
+      "Lampirkan file di bagian Attachments di bawah isi dokumen: klik Upload atau seret file ke sana (maksimal 25 MB per file). Klik nama file untuk membuka atau mengunduhnya.",
       "Aktifkan \"Visible to guests of this project\" agar guest/klien project itu bisa membaca dokumen.",
     ],
     tips: [
       "Dokumen workspace terlihat oleh semua anggota kecuali guest. Dokumen project terlihat oleh anggota project.",
       "Jika orang lain mengubah dokumen yang sama, Anda diberi pilihan Reload (ambil versi mereka) atau Overwrite.",
-      "Menghapus dokumen memindahkan sub-halamannya naik satu tingkat.",
+      "Menghapus dokumen memindahkan sub-halamannya naik satu tingkat. Lampiran dokumen itu ikut terhapus.",
+      "Lampiran hanya bisa dihapus oleh pengunggahnya, Owner, atau Admin. Kuota penyimpanan file workspace dipakai bersama dengan lampiran task.",
     ],
   },
   {

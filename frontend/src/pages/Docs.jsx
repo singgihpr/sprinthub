@@ -7,6 +7,7 @@ import { useOrg } from "@/context/OrgContext";
 import { personName } from "@/lib/tasks";
 import { DOC_TEMPLATES } from "@/content/docTemplates";
 import RichTextEditor from "@/components/RichTextEditor";
+import TaskAttachments from "@/components/TaskAttachments";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -253,6 +254,10 @@ export default function Docs() {
               <div className="[&_.ProseMirror]:min-h-[45vh]" data-testid="doc-body">
                 <RichTextEditor key={`${doc.doc_id}-${canEdit}`} value={doc.body} editable={canEdit}
                   placeholder="Start writing…" onSave={(html) => save({ body: html })} />
+              </div>
+
+              <div className="mt-8" data-testid="doc-attachments">
+                <TaskAttachments key={doc.doc_id} base={`${base}/docs/${doc.doc_id}/attachments`} members={Object.values(members)} canEdit={canEdit} />
               </div>
             </article>
           )}

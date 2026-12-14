@@ -362,12 +362,26 @@ def main():
     assert v2["body"] == "<p>v2</p>" and v2["task_ids"] == [task]
     assert owner.patch(f"{dbase}/{spec['doc_id']}", json={"body": "<p>mine</p>", "base_updated_at": cur["updated_at"]}).status_code == 409
     assert [d["doc_id"] for d in owner.get(dbase, params={"task_id": task}).json()] == [spec["doc_id"]]
+    # Doc attachments: readers list and open them, guests cannot upload, uploader or admin deletes.
+    da = f"{dbase}/{spec['doc_id']}/attachments"
+    pdf = b"%PDF-1.4 doc attachment"
+    att = owner.post(da, files={"file": ("spec.pdf", pdf, "application/pdf")}).json()
+    assert att["doc_id"] == spec["doc_id"] and att["task_id"] is None and att["size"] == len(pdf), att
+    assert [x["attachment_id"] for x in guest.get(da).json()] == [att["attachment_id"]]
+    assert guest.get(f"{da}/{att['attachment_id']}").content == pdf
+    assert guest.post(da, files={"file": ("g.txt", b"x", "text/plain")}).status_code == 403
+    assert guest.get(f"{dbase}/{ws_doc['doc_id']}/attachments").status_code == 404
+    assert member.delete(f"{da}/{att['attachment_id']}").status_code == 403
+    assert owner.get(f"{BASE}/orgs/{oid}/tasks/{task}/attachments/{att['attachment_id']}").status_code == 404
+    mine_att = member.post(da, files={"file": ("m.txt", b"mine", "text/plain")}).json()
+    assert member.delete(f"{da}/{mine_att['attachment_id']}").is_success
     revs = owner.get(f"{dbase}/{spec['doc_id']}/revisions").json()
     assert [r["body"] for r in revs] == ["<p>v2</p>", "<p>v1</p>"], revs
     assert owner.post(f"{dbase}/{spec['doc_id']}/restore/{revs[1]['revision_id']}").json()["body"] == "<p>v1</p>"
     owner.patch(f"{dbase}/{spec['doc_id']}", json={"project_id": prj2})  # the sub-doc moves along
     assert owner.get(f"{dbase}/{child_doc['doc_id']}").json()["project_id"] == prj2
     assert owner.delete(f"{dbase}/{spec['doc_id']}").is_success
+    assert owner.get(f"{da}/{att['attachment_id']}").status_code == 404
     assert owner.get(f"{dbase}/{child_doc['doc_id']}").json()["parent_id"] is None
     acts = [a["action"] for a in owner.get(f"{BASE}/orgs/{oid}/activity").json()["items"] if a.get("doc_id")]
     assert {"doc_created", "doc_updated", "doc_deleted", "doc_restored"} <= set(acts), acts

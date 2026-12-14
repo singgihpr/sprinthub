@@ -65,6 +65,12 @@ MODULES = [
         ("Docs", "Akses project", MEM, "Dokumen di project yang bukan milik member", "1. Login member\n2. Buka Docs", "-", "Dokumen tidak tampil; URL langsung memberi \"Doc not found\"", H, NEG),
         ("Docs", "Guest hanya dokumen yang ditandai", GST, "1 dokumen project ditandai Visible to guests, 1 tidak", "1. Login guest > Docs", "-", "Hanya dokumen bertanda yang tampil, read-only, tanpa tombol New doc", H, NEG),
         ("Docs", "Hapus dokumen", MEM, "Induk dengan sub-halaman", "1. Hapus induk", "-", "Sub-halaman naik satu tingkat; entri doc_deleted di Activity Log", M, POS),
+        ("Lampiran", "Upload lampiran dokumen", MEM, "Dokumen terbuka", "1. Klik Upload di Attachments (atau seret file)\n2. Pilih PDF dan gambar", "-", "Kedua file tampil dengan ukuran, pengunggah, tanggal; gambar dengan pratinjau", H, POS),
+        ("Lampiran", "Buka dan unduh", ANY, "Dokumen dengan lampiran PDF dan .docx", "1. Klik PDF\n2. Klik .docx", "-", "PDF terbuka di tab baru; .docx terunduh", M, POS),
+        ("Lampiran", "File terlalu besar", MEM, "-", "1. Upload file > 25 MB", "-", "Ditolak dengan pesan \"larger than 25 MB\"", M, NEG),
+        ("Lampiran", "Guest hanya melihat", GST, "Dokumen Visible to guests dengan lampiran", "1. Login guest > buka dokumen", "-", "Lampiran bisa dibuka; tidak ada tombol Upload dan Delete", H, NEG),
+        ("Lampiran", "Hapus lampiran orang lain", MEM, "Lampiran diunggah Owner", "1. Login member\n2. Buka dokumen", "-", "Tidak ada tombol Delete; API menolak 403", M, NEG),
+        ("Lampiran", "Hapus dokumen", MEM, "Dokumen dengan lampiran", "1. Hapus dokumen", "-", "Lampiran ikut terhapus", M, POS),
         ("Docs", "Cari dokumen", ANY, "-", "1. Ctrl+K\n2. Ketik judul dokumen", "-", "Dokumen tampil di grup Docs dan bisa dibuka", M, POS),
     ]),
     ("GIT", "Nomor Task & Git", [

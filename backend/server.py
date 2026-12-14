@@ -868,6 +868,7 @@ async def delete_project(org_id: str, project_id: str, user: dict = Depends(get_
     if doc_ids:
         await db.docs.delete_many({"doc_id": {"$in": doc_ids}})
         await db.doc_revisions.delete_many({"doc_id": {"$in": doc_ids}})
+        await delete_attachments(org_id, doc_ids, "doc_id")
     await db.projects.delete_one({"project_id": project_id, "org_id": org_id})
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "project_id": project_id,
@@ -1400,20 +1401,14 @@ def _clean_filename(name: str) -> str:
     name = "".join(ch for ch in name if ch.isprintable() and ch not in '"\\/')
     return name.strip()[:200] or "file"
 
-async def delete_attachments(org_id: str, task_ids: list):
-    async for a in db.attachments.find({"org_id": org_id, "task_id": {"$in": task_ids}}, {"_id": 0}):
+async def delete_attachments(org_id: str, ids: list, field: str = "task_id"):
+    """Delete the files of the tasks (or, with field="doc_id", the docs) given."""
+    async for a in db.attachments.find({"org_id": org_id, field: {"$in": ids}}, {"_id": 0}):
         _attachment_path(org_id, a["attachment_id"]).unlink(missing_ok=True)
-    await db.attachments.delete_many({"org_id": org_id, "task_id": {"$in": task_ids}})
+    await db.attachments.delete_many({"org_id": org_id, field: {"$in": ids}})
 
-@api.get("/orgs/{org_id}/tasks/{task_id}/attachments")
-async def list_attachments(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
-    await require_task_access(org_id, task_id, user)
-    return await db.attachments.find({"org_id": org_id, "task_id": task_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
-
-@api.post("/orgs/{org_id}/tasks/{task_id}/attachments")
-async def upload_attachment(org_id: str, task_id: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
-    await require_not_guest(org_id, user)
-    task = await require_task_access(org_id, task_id, user)
+async def _store_upload(org_id: str, file: UploadFile) -> tuple:
+    """Stream an upload to disk within the size limit and the workspace quota. Returns (attachment_id, size)."""
     used = await db.attachments.aggregate([{"$match": {"org_id": org_id}}, {"$group": {"_id": None, "n": {"$sum": "$size"}}}]).to_list(1)
     used = used[0]["n"] if used else 0
     aid = new_id("att")
@@ -1435,22 +1430,19 @@ async def upload_attachment(org_id: str, task_id: str, file: UploadFile = File(.
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    doc = {
-        "attachment_id": aid, "org_id": org_id, "task_id": task_id,
+    return aid, size
+
+def _attachment_meta(org_id: str, aid: str, size: int, file: UploadFile, user: dict, **owner) -> dict:
+    return {
+        "attachment_id": aid, "org_id": org_id, "task_id": None, **owner,
         "filename": _clean_filename(file.filename), "size": size,
         "content_type": (file.content_type or "application/octet-stream")[:100],
         "uploaded_by": user["user_id"], "created_at": now_utc().isoformat(),
     }
-    await db.attachments.insert_one(dict(doc))
-    await log_activity(org_id, task, user["user_id"], "attachment_added", text=doc["filename"])
-    return doc
 
-@api.get("/orgs/{org_id}/tasks/{task_id}/attachments/{attachment_id}")
-async def download_attachment(org_id: str, task_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
-    await require_task_access(org_id, task_id, user)
-    a = await db.attachments.find_one({"attachment_id": attachment_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
-    path = _attachment_path(org_id, attachment_id)
-    if not a or not path.exists():
+def _attachment_response(a: dict):
+    path = _attachment_path(a["org_id"], a["attachment_id"])
+    if not path.exists():
         raise HTTPException(status_code=404, detail="Attachment not found")
     inline = a["content_type"] in INLINE_TYPES
     return FileResponse(
@@ -1459,6 +1451,29 @@ async def download_attachment(org_id: str, task_id: str, attachment_id: str, use
         content_disposition_type="inline" if inline else "attachment",
         headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, max-age=3600"},
     )
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/attachments")
+async def list_attachments(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    return await db.attachments.find({"org_id": org_id, "task_id": task_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+@api.post("/orgs/{org_id}/tasks/{task_id}/attachments")
+async def upload_attachment(org_id: str, task_id: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    await require_not_guest(org_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    aid, size = await _store_upload(org_id, file)
+    doc = _attachment_meta(org_id, aid, size, file, user, task_id=task_id)
+    await db.attachments.insert_one(dict(doc))
+    await log_activity(org_id, task, user["user_id"], "attachment_added", text=doc["filename"])
+    return doc
+
+@api.get("/orgs/{org_id}/tasks/{task_id}/attachments/{attachment_id}")
+async def download_attachment(org_id: str, task_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    await require_task_access(org_id, task_id, user)
+    a = await db.attachments.find_one({"attachment_id": attachment_id, "task_id": task_id, "org_id": org_id}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return _attachment_response(a)
 
 @api.delete("/orgs/{org_id}/tasks/{task_id}/attachments/{attachment_id}")
 async def delete_attachment(org_id: str, task_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
@@ -2071,6 +2086,7 @@ async def delete_doc(org_id: str, doc_id: str, user: dict = Depends(get_current_
     await db.docs.update_many({"parent_id": doc_id}, {"$set": {"parent_id": doc.get("parent_id")}})  # children move up
     await db.docs.delete_one({"doc_id": doc_id})
     await db.doc_revisions.delete_many({"doc_id": doc_id})
+    await delete_attachments(org_id, [doc_id], "doc_id")
     await _log_doc(org_id, doc, user["user_id"], "doc_deleted")
     return {"ok": True}
 
@@ -2092,6 +2108,40 @@ async def restore_doc(org_id: str, doc_id: str, revision_id: str, user: dict = D
                                        "title": doc["title"], "body": doc["body"], "at": changes["updated_at"]})
     await _log_doc(org_id, doc, user["user_id"], "doc_restored")
     return doc
+
+# Files attached to a doc: readers of the doc can list and open them; guests cannot upload.
+@api.get("/orgs/{org_id}/docs/{doc_id}/attachments")
+async def list_doc_attachments(org_id: str, doc_id: str, user: dict = Depends(get_current_user)):
+    await _get_doc(org_id, doc_id, user)
+    return await db.attachments.find({"org_id": org_id, "doc_id": doc_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+@api.post("/orgs/{org_id}/docs/{doc_id}/attachments")
+async def upload_doc_attachment(org_id: str, doc_id: str, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    await _get_doc(org_id, doc_id, user, write=True)
+    aid, size = await _store_upload(org_id, file)
+    a = _attachment_meta(org_id, aid, size, file, user, doc_id=doc_id)
+    await db.attachments.insert_one(dict(a))
+    return a
+
+@api.get("/orgs/{org_id}/docs/{doc_id}/attachments/{attachment_id}")
+async def download_doc_attachment(org_id: str, doc_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    await _get_doc(org_id, doc_id, user)
+    a = await db.attachments.find_one({"attachment_id": attachment_id, "doc_id": doc_id, "org_id": org_id}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return _attachment_response(a)
+
+@api.delete("/orgs/{org_id}/docs/{doc_id}/attachments/{attachment_id}")
+async def delete_doc_attachment(org_id: str, doc_id: str, attachment_id: str, user: dict = Depends(get_current_user)):
+    _, m, _ = await _get_doc(org_id, doc_id, user, write=True)
+    a = await db.attachments.find_one({"attachment_id": attachment_id, "doc_id": doc_id, "org_id": org_id}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    if a["uploaded_by"] != user["user_id"] and m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only the uploader or an admin can delete this file")
+    _attachment_path(org_id, attachment_id).unlink(missing_ok=True)
+    await db.attachments.delete_one({"attachment_id": attachment_id})
+    return {"ok": True}
 
 # ----------------------
 # Import tasks from Excel/CSV, Jira CSV, ClickUp CSV or a Trello JSON export
