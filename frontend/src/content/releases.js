@@ -2,6 +2,16 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.21", date: "2026-12-14", title: "Docs menjadi repository dokumen",
+    items: [
+      ["new", "Folder di Docs: klik \"New folder\" untuk mengelompokkan halaman dan file. Folder bisa berada di Workspace atau project, dan bisa bersarang."],
+      ["new", "Upload file langsung ke Docs: klik Upload, atau seret file ke grup di sidebar atau ke dalam folder. PDF, Word, Excel, gambar, dan file lain sampai 25 MB per file. Gambar dan PDF bisa dilihat langsung."],
+      ["new", "Tab \"All files\" menampilkan semua file yang bisa Anda akses: yang diupload ke Docs, lampiran halaman doc, dan lampiran task (dengan link ke task-nya). Bisa dicari dan difilter per lokasi, jenis, dan sumber."],
+      ["new", "Akses \"Only selected people\": folder, halaman, atau file bisa dibatasi hanya untuk orang tertentu. Batasan folder berlaku untuk semua isinya. Pembuat item, Owner, dan Admin selalu bisa melihat."],
+      ["improved", "Tombol \"New doc\" kini bernama \"New page\"."],
+    ],
+  },
+  {
     version: "1.20", date: "2026-12-14", title: "Lampiran di Docs",
     items: [
       ["new", "Setiap halaman doc punya bagian Attachments: klik Upload atau seret file ke sana untuk melampirkan PDF, Word, Excel, gambar, dan file lain (maksimal 25 MB per file)."],

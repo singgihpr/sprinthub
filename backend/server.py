@@ -1946,6 +1946,8 @@ class DocIn(BaseModel):
     template: Optional[str] = Field(None, max_length=40)
     body: str = Field("", max_length=1_000_000)
     guest_visible: bool = False
+    kind: Literal["page", "folder"] = "page"   # files come from POST /docs/upload
+    allowed_user_ids: Optional[List[str]] = Field(None, max_length=200)  # None: everyone with access to the location
 
 class DocPatch(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -1956,6 +1958,8 @@ class DocPatch(BaseModel):
     guest_visible: Optional[bool] = None
     task_ids: Optional[List[str]] = Field(None, max_length=100)
     base_updated_at: Optional[str] = None  # the version the editor started from; stale = 409
+    restricted: Optional[bool] = None      # False clears allowed_user_ids
+    allowed_user_ids: Optional[List[str]] = Field(None, max_length=200)
 
 DOC_LIST_FIELDS = {"_id": 0, "body": 0}
 REVISIONS_KEPT = 50
@@ -1971,10 +1975,44 @@ def _can_read_doc(doc: dict, m: dict, allowed) -> bool:
         return bool(pid and doc.get("guest_visible") and (allowed is None or pid in allowed))
     return pid is None or allowed is None or pid in allowed
 
+def _passes_restrictions(doc: dict, by_id: dict, m: dict) -> bool:
+    """An item restricted to selected people, or inside one, is hidden from everyone else.
+    Owners and Admins, and the creator of the restricted item, always pass."""
+    if m["role"] in ("owner", "admin"):
+        return True
+    cur, seen = doc, set()
+    while cur and cur["doc_id"] not in seen:
+        seen.add(cur["doc_id"])
+        ids = cur.get("allowed_user_ids")
+        if ids is not None and m["user_id"] not in ids and cur.get("created_by") != m["user_id"]:
+            return False
+        cur = by_id.get(cur.get("parent_id"))
+    return True
+
+def _doc_visible(doc: dict, by_id: dict, m: dict, allowed) -> bool:
+    return _can_read_doc(doc, m, allowed) and _passes_restrictions(doc, by_id, m)
+
+async def _ancestors(doc: dict) -> dict:
+    """The doc and its ancestors by id, for _passes_restrictions."""
+    by_id, cur = {doc["doc_id"]: doc}, doc.get("parent_id")
+    while cur and cur not in by_id:
+        p = await db.docs.find_one({"doc_id": cur}, {"_id": 0, "body": 0})
+        if not p:
+            break
+        by_id[cur] = p
+        cur = p.get("parent_id")
+    return by_id
+
+async def _clean_allowed(org_id: str, ids: List[str], user_id: str) -> List[str]:
+    """Keep org members only, and always the person saving so they cannot lock themselves out."""
+    wanted = list(dict.fromkeys(ids + [user_id]))
+    found = {x["user_id"] async for x in db.memberships.find({"org_id": org_id, "user_id": {"$in": wanted}}, {"_id": 0, "user_id": 1})}
+    return [u for u in wanted if u in found]
+
 async def _get_doc(org_id: str, doc_id: str, user: dict, write: bool = False):
     m, allowed = await _doc_access(org_id, user)
     doc = await db.docs.find_one({"doc_id": doc_id, "org_id": org_id}, {"_id": 0})
-    if not doc or not _can_read_doc(doc, m, allowed):
+    if not doc or not _doc_visible(doc, await _ancestors(doc), m, allowed):
         raise HTTPException(status_code=404, detail="Doc not found")
     if write and m["role"] == "guest":
         raise HTTPException(status_code=403, detail="Guests have read-only access")
@@ -1989,7 +2027,9 @@ async def _log_doc(org_id: str, doc: dict, user_id: str, action: str):
 
 async def _save_revision(doc: dict, user_id: str) -> bool:
     """Snapshot the doc. Saves by the same person within 10 minutes fold into one revision.
-    Returns True when a new revision was started."""
+    Returns True when a new revision was started. Folders and files keep no revisions."""
+    if doc.get("kind", "page") != "page":
+        return True
     now = now_utc()
     last = await db.doc_revisions.find_one({"doc_id": doc["doc_id"]}, {"_id": 0}, sort=[("at", -1)])
     snap = {"title": doc["title"], "body": doc["body"], "at": now.isoformat()}
@@ -2006,9 +2046,11 @@ async def _check_doc_place(org_id: str, project_id, parent_id, user: dict, doc_i
     if project_id:
         await require_project_access(org_id, project_id, user)
     if parent_id:
-        parent = await db.docs.find_one({"doc_id": parent_id, "org_id": org_id}, {"_id": 0, "project_id": 1, "parent_id": 1})
+        parent = await db.docs.find_one({"doc_id": parent_id, "org_id": org_id}, {"_id": 0, "project_id": 1, "parent_id": 1, "kind": 1})
         if not parent or parent.get("project_id") != project_id:
             raise HTTPException(status_code=400, detail="The parent doc must be in the same project")
+        if parent.get("kind") == "file":
+            raise HTTPException(status_code=400, detail="A file cannot contain other items")
         cur = parent_id  # no loops: the new parent may not sit under this doc
         while cur and doc_id:
             if cur == doc_id:
@@ -2019,16 +2061,17 @@ async def _check_doc_place(org_id: str, project_id, parent_id, user: dict, doc_i
 @api.get("/orgs/{org_id}/docs")
 async def list_docs(org_id: str, task_id: Optional[str] = None, user: dict = Depends(get_current_user)):
     m, allowed = await _doc_access(org_id, user)
-    q = {"org_id": org_id}
-    if task_id:
-        q["task_ids"] = task_id
-    docs = await db.docs.find(q, DOC_LIST_FIELDS).sort("title", 1).to_list(5000)
-    return [d for d in docs if _can_read_doc(d, m, allowed)]
+    every = await db.docs.find({"org_id": org_id}, DOC_LIST_FIELDS).sort("title", 1).to_list(5000)
+    by_id = {d["doc_id"]: d for d in every}
+    docs = [d for d in every if task_id in (d.get("task_ids") or [])] if task_id else every
+    return [d for d in docs if _doc_visible(d, by_id, m, allowed)]
 
 @api.post("/orgs/{org_id}/docs")
 async def create_doc(org_id: str, body: DocIn, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     await _check_doc_place(org_id, body.project_id, body.parent_id, user)
+    if body.allowed_user_ids is not None:
+        body.allowed_user_ids = await _clean_allowed(org_id, body.allowed_user_ids, user["user_id"])
     now = now_utc().isoformat()
     doc = {"doc_id": new_id("doc"), "org_id": org_id, **body.model_dump(), "title": body.title or "Untitled",
            "task_ids": [], "created_by": user["user_id"], "updated_by": user["user_id"], "created_at": now, "updated_at": now}
@@ -2046,7 +2089,11 @@ async def get_doc(org_id: str, doc_id: str, user: dict = Depends(get_current_use
 @api.patch("/orgs/{org_id}/docs/{doc_id}")
 async def update_doc(org_id: str, doc_id: str, body: DocPatch, user: dict = Depends(get_current_user)):
     doc, _, _ = await _get_doc(org_id, doc_id, user, write=True)
-    changes = body.model_dump(exclude_none=True, exclude={"base_updated_at"})
+    changes = body.model_dump(exclude_none=True, exclude={"base_updated_at", "restricted"})
+    if body.restricted is False:
+        changes["allowed_user_ids"] = None
+    elif "allowed_user_ids" in changes:
+        changes["allowed_user_ids"] = await _clean_allowed(org_id, changes["allowed_user_ids"], user["user_id"])
     content = {k for k in ("title", "body") if k in changes and changes[k] != doc.get(k)}
     if content and body.base_updated_at and body.base_updated_at != doc["updated_at"]:
         raise HTTPException(status_code=409, detail="This doc was changed by someone else. Reload to see their version.")
@@ -2082,7 +2129,9 @@ async def update_doc(org_id: str, doc_id: str, body: DocPatch, user: dict = Depe
 
 @api.delete("/orgs/{org_id}/docs/{doc_id}")
 async def delete_doc(org_id: str, doc_id: str, user: dict = Depends(get_current_user)):
-    doc, _, _ = await _get_doc(org_id, doc_id, user, write=True)
+    doc, m, _ = await _get_doc(org_id, doc_id, user, write=True)
+    if doc.get("kind") == "file" and doc.get("created_by") != user["user_id"] and m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only the uploader or an admin can delete this file")
     await db.docs.update_many({"parent_id": doc_id}, {"$set": {"parent_id": doc.get("parent_id")}})  # children move up
     await db.docs.delete_one({"doc_id": doc_id})
     await db.doc_revisions.delete_many({"doc_id": doc_id})
@@ -2142,6 +2191,67 @@ async def delete_doc_attachment(org_id: str, doc_id: str, attachment_id: str, us
     _attachment_path(org_id, attachment_id).unlink(missing_ok=True)
     await db.attachments.delete_one({"attachment_id": attachment_id})
     return {"ok": True}
+
+@api.post("/orgs/{org_id}/docs/upload")
+async def upload_doc_file(org_id: str, file: UploadFile = File(...), project_id: str = Form(""), parent_id: str = Form(""),
+                          user: dict = Depends(get_current_user)):
+    """A file of its own in the Docs tree: a docs row of kind "file" holding one attachment."""
+    await require_not_guest(org_id, user)
+    project_id, parent_id = project_id or None, parent_id or None
+    await _check_doc_place(org_id, project_id, parent_id, user)
+    if parent_id:
+        parent = await db.docs.find_one({"doc_id": parent_id, "org_id": org_id}, {"_id": 0, "body": 0})
+        m = await ensure_member(org_id, user["user_id"])
+        if not _passes_restrictions(parent, await _ancestors(parent), m):
+            raise HTTPException(status_code=404, detail="Doc not found")
+    aid, size = await _store_upload(org_id, file)
+    now = now_utc().isoformat()
+    doc_id = new_id("doc")
+    a = _attachment_meta(org_id, aid, size, file, user, doc_id=doc_id)
+    doc = {"doc_id": doc_id, "org_id": org_id, "kind": "file", "title": a["filename"], "body": "",
+           "project_id": project_id, "parent_id": parent_id, "template": None, "guest_visible": False,
+           "allowed_user_ids": None, "task_ids": [],
+           "file": {k: a[k] for k in ("attachment_id", "filename", "size", "content_type")},
+           "created_by": user["user_id"], "updated_by": user["user_id"], "created_at": now, "updated_at": now}
+    await db.attachments.insert_one(dict(a))
+    await db.docs.insert_one(dict(doc))
+    doc.pop("_id", None)
+    await _log_doc(org_id, doc, user["user_id"], "doc_created")
+    return doc
+
+@api.get("/orgs/{org_id}/files")
+async def list_files(org_id: str, user: dict = Depends(get_current_user)):
+    """Every file the user can see: on tasks, on doc pages and uploaded into Docs."""
+    m, allowed = await _doc_access(org_id, user)
+    every = await db.docs.find({"org_id": org_id}, DOC_LIST_FIELDS).to_list(5000)
+    by_id = {d["doc_id"]: d for d in every}
+    docs = {d["doc_id"]: d for d in every if _doc_visible(d, by_id, m, allowed)}
+    tq = {"org_id": org_id} if allowed is None else {"org_id": org_id, "project_id": {"$in": allowed}}
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1, "number": 1})}
+    keys = {p["project_id"]: p.get("key") async for p in db.projects.find({"org_id": org_id}, {"_id": 0, "project_id": 1, "key": 1})}
+    rows = []
+    async for a in db.attachments.find({"org_id": org_id}, {"_id": 0}).sort("created_at", -1).limit(5000):
+        if a.get("task_id") in tasks:
+            t = tasks[a["task_id"]]
+            key = keys.get(t["project_id"])
+            src = {"type": "task", "id": t["task_id"], "title": t["title"],
+                   "key": f"{key}-{t['number']}" if key and t.get("number") else None}
+            pid, url = t["project_id"], f"/orgs/{org_id}/tasks/{t['task_id']}/attachments/{a['attachment_id']}"
+        elif a.get("doc_id") in docs:
+            d = docs[a["doc_id"]]
+            path, cur = [], by_id.get(d.get("parent_id"))
+            while cur and len(path) < 20:
+                path.insert(0, cur.get("title") or "Untitled")
+                cur = by_id.get(cur.get("parent_id"))
+            src = {"type": "file" if d.get("kind") == "file" else "page", "id": d["doc_id"], "title": d.get("title"), "path": path}
+            pid, url = d.get("project_id"), f"/orgs/{org_id}/docs/{d['doc_id']}/attachments/{a['attachment_id']}"
+        else:
+            continue
+        rows.append({k: a.get(k) for k in ("attachment_id", "filename", "size", "content_type", "uploaded_by", "created_at")}
+                    | {"project_id": pid, "source": src, "url": url})
+        if len(rows) >= 2000:
+            break
+    return rows
 
 # ----------------------
 # Import tasks from Excel/CSV, Jira CSV, ClickUp CSV or a Trello JSON export

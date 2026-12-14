@@ -1,20 +1,55 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Paperclip, File, FilePdf, FileImage, DownloadSimple, Trash, UploadSimple } from "@phosphor-icons/react";
+import { Paperclip, File, FilePdf, FileImage, FileDoc, FileXls, FilePpt, FileZip, DownloadSimple, Trash, UploadSimple } from "@phosphor-icons/react";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 
-const MAX_BYTES = 25 * 1024 * 1024;
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const INLINE_TYPES = [...IMAGE_TYPES, "application/pdf"];
+export const MAX_BYTES = 25 * 1024 * 1024;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export const INLINE_TYPES = [...IMAGE_TYPES, "application/pdf"];
 
-const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+// Broad file kind from a content type or file name, for icons and filters.
+export function fileKind(contentType = "", name = "") {
+  const ext = name.split(".").pop().toLowerCase();
+  if (contentType.startsWith("image/")) return "image";
+  if (contentType === "application/pdf" || ext === "pdf") return "pdf";
+  if (/word|opendocument\.text|rtf/.test(contentType) || ["doc", "docx", "odt", "rtf"].includes(ext)) return "word";
+  if (/sheet|excel|csv/.test(contentType) || ["xls", "xlsx", "ods", "csv"].includes(ext)) return "excel";
+  if (/presentation|powerpoint/.test(contentType) || ["ppt", "pptx", "odp"].includes(ext)) return "slides";
+  if (/zip|compressed|tar|rar/.test(contentType) || ["zip", "rar", "7z", "gz"].includes(ext)) return "archive";
+  return "other";
+}
+const KIND_ICON = {
+  image: [FileImage, "text-sky-500"], pdf: [FilePdf, "text-red-500"], word: [FileDoc, "text-blue-600"],
+  excel: [FileXls, "text-emerald-600"], slides: [FilePpt, "text-orange-500"], archive: [FileZip, "text-amber-600"], other: [File, "text-slate-500"],
+};
+export function FileIcon({ contentType, name, size = 18, className = "" }) {
+  const [Icon, color] = KIND_ICON[fileKind(contentType, name)];
+  return <Icon size={size} className={`${color} ${className}`} />;
+}
+
+// Open an image or PDF in a new tab; download anything else. `url` is the API path of the file.
+export async function openAttachment(url, a) {
+  const { data } = await api.get(url, { responseType: "blob" });
+  const inline = INLINE_TYPES.includes(a.content_type);
+  const href = URL.createObjectURL(inline ? new Blob([data], { type: a.content_type }) : data);
+  if (inline) {
+    window.open(href, "_blank", "noopener");
+  } else {
+    const link = document.createElement("a");
+    link.href = href; link.download = a.filename;
+    link.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+
+export const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
 // Image preview fetched with the user's credentials (an <img src> to the API would not send the token).
-function Thumb({ url }) {
+export function Thumb({ url }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let objectUrl;
@@ -60,18 +95,7 @@ export default function TaskAttachments({ taskId, base: basePath, members, canEd
     onChanged?.();
   };
 
-  const open = async (a) => {
-    const { data } = await api.get(`${base}/${a.attachment_id}`, { responseType: "blob" });
-    const url = URL.createObjectURL(INLINE_TYPES.includes(a.content_type) ? new Blob([data], { type: a.content_type }) : data);
-    if (INLINE_TYPES.includes(a.content_type)) {
-      window.open(url, "_blank", "noopener");
-    } else {
-      const link = document.createElement("a");
-      link.href = url; link.download = a.filename;
-      link.click();
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
+  const open = (a) => openAttachment(`${base}/${a.attachment_id}`, a);
   const remove = async (a) => {
     if (!window.confirm(`Delete ${a.filename}?`)) return;
     await api.delete(`${base}/${a.attachment_id}`);
@@ -112,9 +136,7 @@ export default function TaskAttachments({ taskId, base: basePath, members, canEd
             return (
               <li key={a.attachment_id} className="flex items-center gap-3 px-3 py-2 text-sm">
                 {IMAGE_TYPES.includes(a.content_type) ? <Thumb url={`${base}/${a.attachment_id}`} />
-                  : <span className="h-10 w-10 rounded bg-slate-100 inline-flex items-center justify-center">
-                      {a.content_type === "application/pdf" ? <FilePdf size={18} className="text-red-500" /> : <File size={18} className="text-slate-500" />}
-                    </span>}
+                  : <span className="h-10 w-10 rounded bg-slate-100 inline-flex items-center justify-center"><FileIcon contentType={a.content_type} name={a.filename} /></span>}
                 <div className="min-w-0 flex-1">
                   <button type="button" onClick={() => open(a)} className="block truncate text-left text-slate-800 hover:text-indigo-600 hover:underline max-w-full" title={a.filename}>{a.filename}</button>
                   <span className="text-xs text-slate-500">{fmtSize(a.size)} · {who?.name || who?.email || "Someone"} · {fmtDate(a.created_at)}</span>

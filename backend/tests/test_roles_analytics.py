@@ -375,6 +375,38 @@ def main():
     assert owner.get(f"{BASE}/orgs/{oid}/tasks/{task}/attachments/{att['attachment_id']}").status_code == 404
     mine_att = member.post(da, files={"file": ("m.txt", b"mine", "text/plain")}).json()
     assert member.delete(f"{da}/{mine_att['attachment_id']}").is_success
+    # Repository: folders, files uploaded into Docs, restricted items and the all-files list.
+    folder = owner.post(dbase, json={"title": "Kontrak", "kind": "folder", "project_id": prj}).json()
+    assert folder["kind"] == "folder" and owner.get(f"{dbase}/{folder['doc_id']}/revisions").json() == []
+    blob = b"contract bytes"
+    up = owner.post(f"{dbase}/upload", files={"file": ("kontrak.docx", blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+                    data={"project_id": prj, "parent_id": folder["doc_id"]}).json()
+    assert up["kind"] == "file" and up["title"] == "kontrak.docx" and up["parent_id"] == folder["doc_id"], up
+    fa = f"{dbase}/{up['doc_id']}/attachments/{up['file']['attachment_id']}"
+    assert member.get(fa).content == blob
+    assert owner.post(dbase, json={"title": "Under a file", "project_id": prj, "parent_id": up["doc_id"]}).status_code == 400
+    assert guest.post(f"{dbase}/upload", files={"file": ("g.txt", b"x", "text/plain")}).status_code == 403
+    assert member.delete(f"{dbase}/{up['doc_id']}").status_code == 403  # only the uploader or an admin
+    owner.patch(f"{dbase}/{folder['doc_id']}", json={"allowed_user_ids": []})  # restricted to the owner (added automatically)
+    assert owner.get(f"{dbase}/{folder['doc_id']}").json()["allowed_user_ids"] == [owner.user_id]
+    member_ids = {d["doc_id"] for d in member.get(dbase).json()}
+    assert folder["doc_id"] not in member_ids and up["doc_id"] not in member_ids
+    assert member.get(f"{dbase}/{up['doc_id']}").status_code == 404 and member.get(fa).status_code == 404
+    assert admin.get(f"{dbase}/{up['doc_id']}").is_success
+    owner.patch(f"{dbase}/{folder['doc_id']}", json={"allowed_user_ids": [member.user_id]})
+    assert member.get(f"{dbase}/{up['doc_id']}").is_success
+    owner.patch(f"{dbase}/{folder['doc_id']}", json={"restricted": False})
+    assert owner.get(f"{dbase}/{folder['doc_id']}").json()["allowed_user_ids"] is None
+    t_att = owner.post(f"{BASE}/orgs/{oid}/tasks/{task}/attachments", files={"file": ("task.png", b"png", "image/png")}).json()
+    files = {f["attachment_id"]: f for f in member.get(f"{BASE}/orgs/{oid}/files").json()}
+    assert files[t_att["attachment_id"]]["source"]["type"] == "task" and files[t_att["attachment_id"]]["source"]["id"] == task
+    assert files[up["file"]["attachment_id"]]["source"] == {"type": "file", "id": up["doc_id"], "title": "kontrak.docx", "path": ["Kontrak"]}
+    assert files[att["attachment_id"]]["source"]["type"] == "page"
+    gfiles = {f["attachment_id"] for f in guest.get(f"{BASE}/orgs/{oid}/files").json()}
+    assert att["attachment_id"] in gfiles and up["file"]["attachment_id"] not in gfiles  # spec is guest visible, the upload is not
+    assert owner.delete(f"{dbase}/{up['doc_id']}").is_success and owner.get(fa).status_code == 404
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{task}/attachments/{t_att['attachment_id']}")
+    owner.delete(f"{dbase}/{folder['doc_id']}")
     revs = owner.get(f"{dbase}/{spec['doc_id']}/revisions").json()
     assert [r["body"] for r in revs] == ["<p>v2</p>", "<p>v1</p>"], revs
     assert owner.post(f"{dbase}/{spec['doc_id']}/restore/{revs[1]['revision_id']}").json()["body"] == "<p>v1</p>"
