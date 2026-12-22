@@ -86,7 +86,7 @@ def verify_password(p: str, h: str) -> bool:
 def create_access_token(user_id: str, email: str) -> str:
     payload = {
         "sub": user_id, "email": email, "type": "access",
-        "exp": now_utc() + timedelta(days=7)
+        "iat": now_utc(), "exp": now_utc() + timedelta(days=7)
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
@@ -117,6 +117,10 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"user_id": payload["sub"]}, {"_id": 0, "password_hash": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        # A password reset logs out every session started before it.
+        changed = user.get("password_changed_at")
+        if changed and payload.get("iat", 0) < int(datetime.fromisoformat(changed).timestamp()):  # iat is whole seconds
+            raise HTTPException(status_code=401, detail="Session ended. Please log in again.")
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -480,6 +484,59 @@ async def change_password(body: PasswordChange, user: dict = Depends(get_current
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"password_hash": hash_password(body.new_password)}})
     return {"ok": True}
 
+class ForgotPassword(BaseModel):
+    email: EmailStr
+
+RESET_TTL = timedelta(hours=1)
+
+async def _start_reset(u: dict, requested_by: Optional[str], background: BackgroundTasks):
+    """Email a one-time 1-hour reset link. At most one request per user per minute."""
+    last = await db.password_resets.find_one({"user_id": u["user_id"]}, {"_id": 0}, sort=[("created_at", -1)])
+    if last and now_utc() - datetime.fromisoformat(last["created_at"]) < timedelta(seconds=60):
+        return
+    token = secrets.token_urlsafe(32)
+    await db.password_resets.delete_many({"user_id": u["user_id"]})
+    await db.password_resets.insert_one({
+        "reset_id": new_id("rst"), "token_hash": _hash_token(token), "user_id": u["user_id"],
+        "requested_by": requested_by, "created_at": now_utc().isoformat(), "expires_at": now_utc() + RESET_TTL,
+    })
+    if not APP_BASE_URL.startswith("https://"):
+        logger.error(f"APP_BASE_URL must be https:// to email reset links (got {APP_BASE_URL!r}); reset email skipped")
+        return
+    subject, html = _reset_email(name=u.get("name") or "", token=token)
+    background.add_task(send_email, to=u["email"], subject=subject, html=html)
+
+async def _find_reset(token: str) -> dict:
+    r = await db.password_resets.find_one({"token_hash": _hash_token(token)}, {"_id": 0})
+    if not r or r["expires_at"].replace(tzinfo=timezone.utc) < now_utc():
+        raise HTTPException(status_code=404, detail="Invalid or expired link")
+    return r
+
+@api.post("/auth/forgot-password")
+async def forgot_password(body: ForgotPassword, background: BackgroundTasks):
+    """Always the same answer, so it never tells whether an email has an account."""
+    u = await db.users.find_one({"email": body.email.lower()}, {"_id": 0})
+    if u and not _is_invited(u):
+        await _start_reset(u, None, background)
+    return {"ok": True}
+
+@api.get("/auth/reset-password/{token}")
+async def get_password_reset(token: str):
+    r = await _find_reset(token)
+    u = await db.users.find_one({"user_id": r["user_id"]}, {"_id": 0, "email": 1})
+    if not u:
+        raise HTTPException(status_code=404, detail="Invalid or expired link")
+    return {"email": u["email"]}
+
+@api.post("/auth/reset-password/{token}")
+async def reset_password(token: str, body: InviteAccept):
+    r = await _find_reset(token)
+    if (await db.password_resets.delete_one({"reset_id": r["reset_id"]})).deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Invalid or expired link")  # used concurrently: single use
+    await db.users.update_one({"user_id": r["user_id"]}, {"$set": {
+        "password_hash": hash_password(body.password), "password_changed_at": now_utc().isoformat()}})
+    return {"ok": True}
+
 @api.post("/auth/google/session")
 async def google_session(request: Request, response: Response):
     body = await request.json()
@@ -687,24 +744,87 @@ async def invite_member(org_id: str, body: MemberInvite, background: BackgroundT
         "membership_id": new_id("mem"), "org_id": org_id,
         "user_id": target_id, "role": body.role, "created_at": now_utc().isoformat()
     })
+    await _issue_invite(org_id, org_name, email, name, body.role, user, background, needs_password)
+    return {"ok": True, "user_id": target_id, "invited": needs_password}
+
+async def _issue_invite(org_id: str, org_name: str, email: str, name: str, role: str, inviter: dict,
+                        background: BackgroundTasks, needs_password: bool = True):
+    """Email an invite. A password-setup invite gets a new 7-day token that replaces the
+    pending one for this org (other orgs keep theirs)."""
     token = None
     if needs_password:
         token = secrets.token_urlsafe(32)
-        # Re-invite replaces the pending token for this org only; other orgs keep theirs.
         await db.invites.delete_many({"org_id": org_id, "email": email})
         await db.invites.insert_one({
             "invite_id": new_id("inv"), "token_hash": _hash_token(token),
-            "org_id": org_id, "email": email, "name": name, "role": body.role,
-            "invited_by": user["user_id"], "created_at": now_utc().isoformat(),
+            "org_id": org_id, "email": email, "name": name, "role": role,
+            "invited_by": inviter["user_id"], "created_at": now_utc().isoformat(),
             "expires_at": now_utc() + timedelta(days=7),
         })
     if token and not APP_BASE_URL.startswith("https://"):
         logger.error(f"APP_BASE_URL must be https:// to email invite links (got {APP_BASE_URL!r}); invite email skipped")
     else:
-        subject, html = _invite_email(name=name, inviter_name=user.get("name") or user.get("email") or "An admin",
+        subject, html = _invite_email(name=name, inviter_name=inviter.get("name") or inviter.get("email") or "An admin",
                                       org_name=org_name, token=token)
         background.add_task(send_email, to=email, subject=subject, html=html)
-    return {"ok": True, "user_id": target_id, "invited": needs_password}
+
+def _is_invited(u: dict) -> bool:
+    """Invited and never set a password (nor signs in with Google)."""
+    return not u.get("password_hash") and u.get("auth_provider") != "google"
+
+async def _member_target(org_id: str, user_id: str, actor: dict) -> tuple:
+    """(actor membership, target membership, target user) for an Owner/Admin acting on a member.
+    Admins cannot act on Owners."""
+    m = await ensure_member(org_id, actor["user_id"])
+    if m["role"] not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    target = await db.memberships.find_one({"org_id": org_id, "user_id": user_id}, {"_id": 0})
+    u = target and await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    if not target or not u:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if target["role"] == "owner" and m["role"] != "owner":
+        raise HTTPException(status_code=403, detail="Only an owner can do this for an owner")
+    return m, target, u
+
+@api.post("/orgs/{org_id}/members/{user_id}/resend-invite")
+async def resend_invite(org_id: str, user_id: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    _, target, u = await _member_target(org_id, user_id, user)
+    if not _is_invited(u):
+        raise HTTPException(status_code=400, detail="This member has already joined")
+    org = await db.organizations.find_one({"org_id": org_id}, {"_id": 0})
+    await _issue_invite(org_id, (org or {}).get("name") or EMAIL_FROM_NAME, u["email"], u.get("name") or "",
+                        target["role"], user, background)
+    return {"ok": True}
+
+@api.post("/orgs/{org_id}/members/{user_id}/password-reset")
+async def admin_password_reset(org_id: str, user_id: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    _, _, u = await _member_target(org_id, user_id, user)
+    if _is_invited(u):
+        raise HTTPException(status_code=400, detail="This member has not joined yet. Use Resend invite.")
+    await _start_reset(u, user["user_id"], background)
+    return {"ok": True}
+
+@api.delete("/orgs/{org_id}/members/{user_id}")
+async def remove_member(org_id: str, user_id: str, user: dict = Depends(get_current_user)):
+    """Take someone out of the workspace: off its projects and tasks, timer saved. History stays."""
+    if user_id == user["user_id"]:
+        raise HTTPException(status_code=400, detail="You cannot remove yourself. Ask another owner or admin.")
+    _, target, u = await _member_target(org_id, user_id, user)
+    if target["role"] == "owner" and await db.memberships.count_documents({"org_id": org_id, "role": "owner"}) <= 1:
+        raise HTTPException(status_code=400, detail="A workspace needs at least one owner")
+    await _finish_timer(org_id, user_id)
+    await db.project_members.delete_many({"org_id": org_id, "user_id": user_id})
+    await db.tasks.update_many({"org_id": org_id, "assignee_id": user_id}, {"$set": {"assignee_id": None}})
+    await db.tasks.update_many({"org_id": org_id, "$or": [{"assignee_ids": user_id}, {"watcher_ids": user_id}]},
+                               {"$pull": {"assignee_ids": user_id, "watcher_ids": user_id}})
+    await db.invites.delete_many({"org_id": org_id, "email": u["email"]})
+    await db.memberships.delete_one({"org_id": org_id, "user_id": user_id})
+    await db.task_activity.insert_one({
+        "activity_id": new_id("act"), "org_id": org_id, "task_id": None, "project_id": None,
+        "user_id": user["user_id"], "action": "member_removed", "text": u.get("name") or u["email"],
+        "created_at": now_utc().isoformat(),
+    })
+    return {"ok": True}
 
 @api.patch("/orgs/{org_id}/members/{user_id}")
 async def update_member_role(org_id: str, user_id: str, body: MemberRoleUpdate, user: dict = Depends(get_current_user)):
@@ -3059,32 +3179,22 @@ async def send_email(*, to: str, subject: str, html: str) -> Optional[str]:
         return None
 
 
-def _invite_email(*, name: str, inviter_name: str, org_name: str, token: Optional[str] = None) -> tuple:
-    """Build (subject, html) for member-invite / added-to-org emails.
-    token set => password-setup invite; None => plain notification."""
-    subject = f"{inviter_name} added you to {org_name} on {EMAIL_FROM_NAME}"
-    link = f"{APP_BASE_URL}/accept-invite/{token}" if token else APP_BASE_URL
-    # _assert_safe_email requires absolute https links — omit the button otherwise
-    button = ""
-    if link.startswith("https://"):
-        label = "Set password &amp; join" if token else f"Open {_esc(EMAIL_FROM_NAME)}"
-        button = (f'<p style="text-align:center;margin:28px 0"><a href="{_esc(link)}" '
-                  f'style="background:#4F46E5;color:#ffffff;text-decoration:none;padding:12px 28px;'
-                  f'border-radius:8px;font-size:15px;font-weight:600;display:inline-block">{label}</a></p>')
-    if token:
-        body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, '
-                     f'<strong>{_esc(inviter_name)}</strong> invited you to <strong>{_esc(org_name)}</strong>. '
-                     f'Set your password to get started — the link expires in 7 days.</p>')
-    else:
-        body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, '
-                     f'<strong>{_esc(inviter_name)}</strong> added you to <strong>{_esc(org_name)}</strong>.</p>')
+def _email_button(link: str, label: str) -> str:
+    # _assert_safe_email requires absolute https links: omit the button otherwise
+    if not link.startswith("https://"):
+        return ""
+    return (f'<p style="text-align:center;margin:28px 0"><a href="{_esc(link)}" '
+            f'style="background:#4F46E5;color:#ffffff;text-decoration:none;padding:12px 28px;'
+            f'border-radius:8px;font-size:15px;font-weight:600;display:inline-block">{label}</a></p>')
+
+def _email_layout(heading: str, body_line: str, button: str) -> str:
     html = f"""
 <table role="presentation" width="100%" style="background:#F8FAFC;padding:32px 0;font-family:Arial,sans-serif">
   <tr><td align="center">
     <table role="presentation" width="600" style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(15,23,42,0.06)">
       <tr><td style="padding:28px 32px;background:#4F46E5;color:#fff">
         <div style="font-size:12px;letter-spacing:0.2em;text-transform:uppercase;opacity:0.8">{_esc(EMAIL_FROM_NAME)}</div>
-        <div style="font-size:24px;font-weight:600;margin-top:6px">{_esc(org_name)}</div>
+        <div style="font-size:24px;font-weight:600;margin-top:6px">{_esc(heading)}</div>
       </td></tr>
       <tr><td style="padding:24px 32px">
         {body_line}
@@ -3095,7 +3205,31 @@ def _invite_email(*, name: str, inviter_name: str, org_name: str, token: Optiona
   </td></tr>
 </table>
 """
-    return subject, html
+    return html
+
+def _reset_email(*, name: str, token: str) -> tuple:
+    """(subject, html) for a password reset link."""
+    subject = f"Reset your {EMAIL_FROM_NAME} password"
+    body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, '
+                 f'someone asked to reset the password of your {_esc(EMAIL_FROM_NAME)} account. '
+                 f'Use the button below to choose a new one. The link works once and expires in 1 hour.</p>'
+                 f'<p style="color:#475569;font-size:13px">If you did not ask for this, ignore this email; your password stays the same.</p>')
+    return subject, _email_layout(EMAIL_FROM_NAME, body_line, _email_button(f"{APP_BASE_URL}/reset-password/{token}", "Choose a new password"))
+
+def _invite_email(*, name: str, inviter_name: str, org_name: str, token: Optional[str] = None) -> tuple:
+    """Build (subject, html) for member-invite / added-to-org emails.
+    token set => password-setup invite; None => plain notification."""
+    subject = f"{inviter_name} added you to {org_name} on {EMAIL_FROM_NAME}"
+    link = f"{APP_BASE_URL}/accept-invite/{token}" if token else APP_BASE_URL
+    button = _email_button(link, "Set password &amp; join" if token else f"Open {_esc(EMAIL_FROM_NAME)}")
+    if token:
+        body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, '
+                     f'<strong>{_esc(inviter_name)}</strong> invited you to <strong>{_esc(org_name)}</strong>. '
+                     f'Set your password to get started — the link expires in 7 days.</p>')
+    else:
+        body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, '
+                     f'<strong>{_esc(inviter_name)}</strong> added you to <strong>{_esc(org_name)}</strong>.</p>')
+    return subject, _email_layout(org_name, body_line, button)
 
 
 # ----------------------
@@ -3483,6 +3617,8 @@ async def startup():
     await db.user_sessions.create_index("session_token", unique=True)
     await db.invites.create_index("invite_id", unique=True)
     await db.invites.create_index("expires_at", expireAfterSeconds=0)  # TTL: Mongo deletes expired invites
+    await db.password_resets.create_index("token_hash")
+    await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
     await db.task_activity.create_index([("org_id", 1), ("created_at", -1)])
     await db.notifications.create_index([("org_id", 1), ("user_id", 1), ("created_at", -1)])
     await db.notifications.create_index("reminder_key", sparse=True)

@@ -215,6 +215,13 @@ export const GUIDE = [
       "Member: mengerjakan task di project tempat ia ditambahkan.",
       "Guest / Client: hanya melihat dan berkomentar di project-nya; tidak bisa mengubah task.",
       "Owner dan Admin mengundang anggota lewat email dan mengubah role dari halaman Members.",
+      "Klik ⋯ di baris anggota untuk: Resend invite atau Cancel invite (anggota berstatus Invited), Send password reset, atau Remove from workspace.",
+    ],
+    tips: [
+      "Admin tidak bisa mengubah, me-reset, atau menghapus Owner. Owner terakhir tidak bisa dihapus, dan Anda tidak bisa menghapus diri sendiri.",
+      "Anggota yang dihapus keluar dari semua project workspace ini dan dilepas dari task-nya. Waktu tercatat, komentar, dan aktivitasnya tetap ada; akunnya dan workspace lain tidak terpengaruh.",
+      "Resend invite membuat link baru yang berlaku 7 hari; link lama tidak bisa dipakai lagi.",
+      "Lupa password? Klik \"Forgot password?\" di halaman login. Link reset dikirim ke email, berlaku 1 jam, dan hanya sekali pakai. Setelah password diganti, semua sesi lain keluar otomatis.",
     ],
   },
   {

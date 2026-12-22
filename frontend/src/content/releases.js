@@ -2,6 +2,15 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.22", date: "2026-12-22", title: "Kelola member dan reset password",
+    items: [
+      ["new", "Members: menu ⋯ di setiap baris (Owner/Admin) berisi \"Remove from workspace\". Orang itu keluar dari semua project workspace ini, dilepas dari task-nya, dan timer yang berjalan disimpan. Riwayat waktu, komentar, dan aktivitas tetap ada."],
+      ["new", "Untuk member berstatus Invited: \"Resend invite\" mengirim ulang undangan dengan link baru (berlaku 7 hari; link lama tidak berlaku), dan \"Cancel invite\" membatalkannya."],
+      ["new", "\"Send password reset\" (Owner/Admin) mengirim link ganti password ke email member."],
+      ["new", "Halaman login punya \"Forgot password?\". Link reset berlaku 1 jam dan sekali pakai. Setelah password diganti, semua sesi lama otomatis keluar."],
+    ],
+  },
+  {
     version: "1.21", date: "2026-12-14", title: "Docs menjadi repository dokumen",
     items: [
       ["new", "Folder di Docs: klik \"New folder\" untuk mengelompokkan halaman dan file. Folder bisa berada di Workspace atau project, dan bisa bersarang."],

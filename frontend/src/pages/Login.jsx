@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { formatApiErrorDetail } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { GoogleLogo, Kanban, ChartLine, Timer } from "@phosphor-icons/react";
 import { Navigate } from "react-router-dom";
 
@@ -17,6 +17,7 @@ export default function Login() {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(null); // null, "form" or "sent"
 
   if (user && user.user_id) return <Navigate to="/dashboard" replace />;
 
@@ -26,6 +27,19 @@ export default function Login() {
     try {
       if (mode === "login") await login(email, password);
       else await register(email, password, name);
+    } catch (err) {
+      setError(formatApiErrorDetail(err.response?.data?.detail) || err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestReset = async (e) => {
+    e.preventDefault();
+    setError(""); setBusy(true);
+    try {
+      await api.post("/auth/forgot-password", { email });
+      setForgot("sent");
     } catch (err) {
       setError(formatApiErrorDetail(err.response?.data?.detail) || err.message);
     } finally {
@@ -112,6 +126,31 @@ export default function Login() {
               <TabsTrigger value="register" data-testid="tab-register">Create account</TabsTrigger>
             </TabsList>
 
+            {forgot ? (
+              <form onSubmit={requestReset} className="space-y-4" data-testid="forgot-form">
+                <div>
+                  <h2 className="font-display text-xl font-semibold">Reset your password</h2>
+                  <p className="text-sm text-slate-500 mt-1">We'll email you a link to choose a new password. It works once and expires in 1 hour.</p>
+                </div>
+                {forgot === "sent" ? (
+                  <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2" data-testid="forgot-sent">
+                    If {email} has an account, a reset link is on its way. Check your inbox and spam folder.
+                  </p>
+                ) : (
+                  <>
+                    <div>
+                      <Label htmlFor="forgot-email">Email</Label>
+                      <Input id="forgot-email" data-testid="forgot-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required className="mt-1.5" />
+                    </div>
+                    {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
+                    <Button type="submit" disabled={busy} className="w-full h-11 bg-indigo-600 hover:bg-indigo-700" data-testid="forgot-submit">
+                      {busy ? "Sending…" : "Send reset link"}
+                    </Button>
+                  </>
+                )}
+                <button type="button" onClick={() => { setForgot(null); setError(""); }} className="text-sm text-indigo-600 hover:underline">Back to sign in</button>
+              </form>
+            ) : (
             <form onSubmit={submit} className="space-y-4">
               {mode === "register" && (
                 <div>
@@ -124,7 +163,14 @@ export default function Login() {
                 <Input id="email" data-testid="input-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required className="mt-1.5" />
               </div>
               <div>
-                <Label htmlFor="password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Password</Label>
+                  {mode === "login" && (
+                    <button type="button" onClick={() => { setForgot("form"); setError(""); }} className="text-xs text-indigo-600 hover:underline" data-testid="forgot-link">
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
                 <Input id="password" data-testid="input-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required minLength={6} className="mt-1.5" />
               </div>
               {error && <div data-testid="auth-error" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
@@ -132,6 +178,7 @@ export default function Login() {
                 {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
               </Button>
             </form>
+            )}
           </Tabs>
         </Card>
       </div>

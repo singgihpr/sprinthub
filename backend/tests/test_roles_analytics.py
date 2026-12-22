@@ -608,6 +608,36 @@ def main():
     dash = owner.get(f"{BASE}/orgs/{oid}/analytics").json()
     assert a["total_tasks"] == dash["total_tasks"] >= 1, (a["total_tasks"], dash["total_tasks"])
     assert a["completed_tasks"] == dash["completed_tasks"] >= 1, (a["completed_tasks"], dash["completed_tasks"])
+
+    # Members: password reset, resend invite and removal.
+    mb = f"{BASE}/orgs/{oid}/members"
+    known = httpx.post(f"{BASE}/auth/forgot-password", json={"email": member.email})
+    unknown = httpx.post(f"{BASE}/auth/forgot-password", json={"email": f"nobody-{uuid.uuid4().hex[:6]}@example.com"})
+    assert known.status_code == unknown.status_code == 200 and known.json() == unknown.json() == {"ok": True}
+    assert httpx.get(f"{BASE}/auth/reset-password/bogus").status_code == 404
+    assert httpx.post(f"{BASE}/auth/reset-password/bogus", json={"password": "newsecret1"}).status_code == 404
+    assert admin.post(f"{mb}/{owner.user_id}/password-reset").status_code == 403
+    assert member.post(f"{mb}/{owner.user_id}/password-reset").status_code == 403
+    assert admin.post(f"{mb}/{member.user_id}/password-reset").is_success
+    pending = f"t-pending-{uuid.uuid4().hex[:8]}@example.com"
+    pend_id = owner.post(mb, json={"email": pending, "name": "P", "role": "member"}).json()["user_id"]
+    assert admin.post(f"{mb}/{pend_id}/password-reset").status_code == 400  # not joined yet
+    assert admin.post(f"{mb}/{pend_id}/resend-invite").is_success
+    assert admin.post(f"{mb}/{member.user_id}/resend-invite").status_code == 400  # already joined
+    assert admin.delete(f"{mb}/{owner.user_id}").status_code == 403
+    assert owner.delete(f"{mb}/{owner.user_id}").status_code == 400  # not yourself
+    assert admin.delete(f"{mb}/{pend_id}").is_success  # cancel invite
+    rm_task = owner.post(f"{BASE}/orgs/{oid}/tasks", json={"title": "Leaver", "project_id": prj, "assignee_ids": [member.user_id, owner.user_id]}).json()
+    assert member.user_id in rm_task["assignee_ids"]
+    assert admin.delete(f"{mb}/{member.user_id}").is_success
+    assert member.get(f"{BASE}/orgs/{oid}/projects").status_code == 403
+    left = next(t for t in owner.get(f"{BASE}/orgs/{oid}/tasks").json() if t["task_id"] == rm_task["task_id"])
+    assert member.user_id not in left["assignee_ids"] and left["assignee_id"] != member.user_id, left
+    ids = {m["user_id"] for m in owner.get(mb).json()}
+    assert member.user_id not in ids and pend_id not in ids
+    acts = [a for a in owner.get(f"{BASE}/orgs/{oid}/activity").json()["items"] if a["action"] == "member_removed"]
+    assert len(acts) == 2, acts
+    owner.delete(f"{BASE}/orgs/{oid}/tasks/{rm_task['task_id']}")
     print("ok: roles, guest access and analytics period")
 
 

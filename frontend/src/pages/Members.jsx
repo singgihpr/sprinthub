@@ -10,7 +10,10 @@ import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { UserPlus } from "@phosphor-icons/react";
+import { UserPlus, DotsThree, PaperPlaneTilt, Key, UserMinus } from "@phosphor-icons/react";
+import { useAuth } from "@/context/AuthContext";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 const ROLES = [
   { value: "owner", label: "Owner", hint: "Full control, including other owners" },
@@ -23,6 +26,7 @@ const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
 
 export default function Members() {
   const { currentOrg } = useOrg();
+  const { user } = useAuth();
   const myRole = currentOrg?.role;
   const canManage = ["owner", "admin"].includes(myRole);
   // Only owners may grant or change the owner role.
@@ -31,6 +35,7 @@ export default function Members() {
   const [members, setMembers] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ email: "", name: "", role: "member" });
+  const [removing, setRemoving] = useState(null); // member awaiting confirmation
 
   const load = async () => {
     if (!currentOrg) return;
@@ -62,6 +67,28 @@ export default function Members() {
     }
   };
 
+  const act = async (m, path, done) => {
+    try {
+      await api.post(`/orgs/${currentOrg.org_id}/members/${m.user_id}/${path}`);
+      toast.success(done);
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
+    }
+  };
+  const remove = async () => {
+    const m = removing;
+    setRemoving(null);
+    try {
+      await api.delete(`/orgs/${currentOrg.org_id}/members/${m.user_id}`);
+      toast.success(m.invited ? `Invite for ${m.email} cancelled` : `${m.name || m.email} was removed from the workspace`);
+      load();
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
+    }
+  };
+  // Owners and Admins act on others; only an Owner acts on an Owner.
+  const canActOn = (m) => canManage && m.user_id !== user?.user_id && (myRole === "owner" || m.role !== "owner");
+
   return (
     <div className="p-4 md:p-8 space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -83,6 +110,7 @@ export default function Members() {
               <th className="text-left px-6 py-3 font-medium">Member</th>
               <th className="text-left px-6 py-3 font-medium">Role</th>
               <th className="text-left px-6 py-3 font-medium hidden sm:table-cell">Joined</th>
+              {canManage && <th className="px-6 py-3" />}
             </tr>
           </thead>
           <tbody>
@@ -111,11 +139,58 @@ export default function Members() {
                   {m.invited && <Badge variant="outline" className="ml-2 text-amber-600 border-amber-300 bg-amber-50">Invited</Badge>}
                 </td>
                 <td className="px-6 py-4 text-slate-500 text-xs hidden sm:table-cell">{m.created_at?.slice(0, 10) || "—"}</td>
+                {canManage && (
+                  <td className="px-4 py-4 text-right">
+                    {canActOn(m) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label={`Actions for ${m.name || m.email}`} data-testid={`member-actions-${m.user_id}`}>
+                            <DotsThree size={18} weight="bold" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {m.invited ? (
+                            <DropdownMenuItem onSelect={() => act(m, "resend-invite", `Invite sent again to ${m.email}`)} data-testid="member-resend-invite">
+                              <PaperPlaneTilt size={15} className="mr-2" /> Resend invite
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem onSelect={() => act(m, "password-reset", `Password reset link sent to ${m.email}`)} data-testid="member-password-reset">
+                              <Key size={15} className="mr-2" /> Send password reset
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={() => setRemoving(m)} data-testid="member-remove">
+                            <UserMinus size={15} className="mr-2" /> {m.invited ? "Cancel invite" : "Remove from workspace"}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </Card>
+
+      <AlertDialog open={Boolean(removing)} onOpenChange={(o) => !o && setRemoving(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{removing?.invited ? "Cancel this invite?" : `Remove ${removing?.name || removing?.email}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removing?.invited
+                ? `The invite link sent to ${removing?.email} stops working and they leave the member list.`
+                : "They lose access to this workspace, are taken off its projects and unassigned from its tasks, and a running timer is stopped and saved. Their time entries, comments and activity stay. Their account and other workspaces are not affected."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep</AlertDialogCancel>
+            <AlertDialogAction className="bg-red-600 hover:bg-red-700" onClick={remove} data-testid="member-remove-confirm">
+              {removing?.invited ? "Cancel invite" : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>

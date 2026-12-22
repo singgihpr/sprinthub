@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import Login from "@/pages/Login";
 import AuthCallback from "@/pages/AuthCallback";
 import AcceptInvite from "@/pages/AcceptInvite";
+import ResetPassword from "@/pages/ResetPassword";
 import AppShell from "@/components/AppShell";
 import Dashboard from "@/pages/Dashboard";
 import Tasks from "@/pages/Tasks";
@@ -40,6 +41,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/accept-invite/:token" element={<AcceptInvite />} />
+      <Route path="/reset-password/:token" element={<ResetPassword />} />
       <Route
         path="/"
         element={

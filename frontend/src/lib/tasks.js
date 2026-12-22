@@ -96,6 +96,7 @@ export function describeActivity(a, maps = {}) {
     case "doc_updated": return `edited doc ${q(a.doc_title)}`;
     case "doc_restored": return `restored an older version of doc ${q(a.doc_title)}`;
     case "doc_deleted": return `deleted doc ${q(a.doc_title)}`;
+    case "member_removed": return `removed ${q(a.text)} from the workspace`;
     case "project_deleted": return `deleted project ${q(a.project_name)} and its ${a.count} task${a.count === 1 ? "" : "s"}`;
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
     case "commented": return `commented: ${q(a.text)}`;
