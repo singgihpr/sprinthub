@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { api, formatApiErrorDetail } from "@/lib/api";
+import { API, api, formatApiErrorDetail } from "@/lib/api";
 import { GoogleLogo, Kanban, ChartLine, Timer } from "@phosphor-icons/react";
 import { Navigate } from "react-router-dom";
 
@@ -15,7 +15,8 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    new URLSearchParams(window.location.search).get("error") === "google" ? "Google sign-in failed. Please try again or use your email and password." : "");
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(null); // null, "form" or "sent"
 
@@ -48,9 +49,7 @@ export default function Login() {
   };
 
   const googleLogin = () => {
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + "/dashboard";
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+    window.location.href = `${API}/auth/oidc/login`;
   };
 
   return (

@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 import calendar as _calendar
 from typing import List, Optional, Literal
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Form, BackgroundTasks
-from fastapi.responses import JSONResponse, FileResponse, Response
+from fastapi.responses import JSONResponse, FileResponse, RedirectResponse, Response
 import test_scenarios
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -97,20 +97,6 @@ async def get_current_user(request: Request) -> dict:
         if auth.startswith("Bearer "):
             token = auth[7:]
     if not token:
-        # try session_token cookie for google flow
-        st = request.cookies.get("session_token")
-        if st:
-            session = await db.user_sessions.find_one({"session_token": st}, {"_id": 0})
-            if session:
-                exp = session.get("expires_at")
-                if isinstance(exp, str):
-                    exp = datetime.fromisoformat(exp)
-                if exp and exp.tzinfo is None:
-                    exp = exp.replace(tzinfo=timezone.utc)
-                if exp and exp > now_utc():
-                    user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0, "password_hash": 0})
-                    if user:
-                        return user
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
@@ -457,7 +443,6 @@ async def login(body: LoginBody, response: Response):
 @api.post("/auth/logout")
 async def logout(response: Response):
     response.delete_cookie("access_token", path="/")
-    response.delete_cookie("session_token", path="/")
     return {"ok": True}
 
 @api.get("/auth/me")
@@ -537,20 +522,75 @@ async def reset_password(token: str, body: InviteAccept):
         "password_hash": hash_password(body.password), "password_changed_at": now_utc().isoformat()}})
     return {"ok": True}
 
-@api.post("/auth/google/session")
-async def google_session(request: Request, response: Response):
-    body = await request.json()
-    session_id = body.get("session_id")
-    if not session_id:
-        raise HTTPException(status_code=400, detail="session_id required")
-    async with httpx.AsyncClient(timeout=15) as hc:
-        r = await hc.get(
-            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-            headers={"X-Session-ID": session_id}
-        )
-    if r.status_code != 200:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    data = r.json()
+# Google sign-in: OIDC authorization code flow. Setup: see DEPLOYMENT.md "Google sign-in".
+OIDC_ISSUER_URL = os.environ.get("OIDC_ISSUER_URL", "").strip().rstrip("/") or "https://accounts.google.com"
+OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "").strip()
+OIDC_CLIENT_SECRET = os.environ.get("OIDC_CLIENT_SECRET", "").strip()
+OIDC_STATE_COOKIE = "oidc_state"
+
+def _oidc_redirect_uri() -> str:
+    return f"{APP_BASE_URL}/api/auth/oidc/callback"
+
+def _oidc_failed(reason: str) -> RedirectResponse:
+    logger.warning(f"Google sign-in failed: {reason}")
+    res = RedirectResponse(f"{APP_BASE_URL}/login?error=google", status_code=302)
+    res.delete_cookie(OIDC_STATE_COOKIE, path="/api/auth/oidc")
+    return res
+
+async def _oidc_config(hc: httpx.AsyncClient) -> dict:
+    r = await hc.get(f"{OIDC_ISSUER_URL}/.well-known/openid-configuration")
+    r.raise_for_status()
+    return r.json()
+
+def _oidc_claims(id_token: str, issuer: str, state: str) -> dict:
+    """Checked claims of an ID token. The token comes straight from the token endpoint over TLS,
+    so OIDC Core 3.1.3.7 allows skipping its signature; every other check stays on."""
+    claims = jwt.decode(id_token, audience=OIDC_CLIENT_ID, issuer=issuer, leeway=60, options={
+        "verify_signature": False, "verify_exp": True, "verify_aud": True, "verify_iss": True,
+        "require": ["exp", "aud", "iss", "sub"]})
+    if not hmac.compare_digest(str(claims.get("nonce", "")), _hash_token(state)):
+        raise jwt.InvalidTokenError("nonce mismatch")
+    if not claims.get("email") or claims.get("email_verified") is not True:
+        raise jwt.InvalidTokenError("email missing or not verified")
+    return claims
+
+@api.get("/auth/oidc/login")
+async def oidc_login():
+    if not (OIDC_CLIENT_ID and OIDC_CLIENT_SECRET and APP_BASE_URL):
+        return _oidc_failed("OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and APP_BASE_URL must be set")
+    try:
+        async with httpx.AsyncClient(timeout=15) as hc:
+            conf = await _oidc_config(hc)
+    except (httpx.HTTPError, ValueError) as e:
+        return _oidc_failed(f"discovery: {e!r}")
+    state = secrets.token_urlsafe(32)
+    url = httpx.URL(conf["authorization_endpoint"], params={
+        "client_id": OIDC_CLIENT_ID, "redirect_uri": _oidc_redirect_uri(), "response_type": "code",
+        "scope": "openid email profile", "state": state, "nonce": _hash_token(state), "prompt": "select_account"})
+    res = RedirectResponse(str(url), status_code=302)
+    # Lax: the cookie must come back on Google's top-level redirect.
+    res.set_cookie(OIDC_STATE_COOKIE, state, max_age=600, path="/api/auth/oidc", httponly=True,
+                   secure=APP_BASE_URL.startswith("https://"), samesite="lax")
+    return res
+
+@api.get("/auth/oidc/callback")
+async def oidc_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    expected = request.cookies.get(OIDC_STATE_COOKIE, "")
+    if not expected or not hmac.compare_digest(expected.encode(), state.encode()):
+        return _oidc_failed("state mismatch")
+    if error or not code:
+        return _oidc_failed(error or "no code")
+    try:
+        async with httpx.AsyncClient(timeout=15) as hc:
+            conf = await _oidc_config(hc)
+            r = await hc.post(conf["token_endpoint"], data={
+                "grant_type": "authorization_code", "code": code, "redirect_uri": _oidc_redirect_uri(),
+                "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_CLIENT_SECRET})
+        if r.status_code != 200:
+            return _oidc_failed(f"token endpoint {r.status_code}: {r.text[:200]}")
+        data = _oidc_claims(r.json()["id_token"], conf["issuer"], state)
+    except (httpx.HTTPError, jwt.InvalidTokenError, KeyError, ValueError) as e:
+        return _oidc_failed(repr(e))
     email = data["email"].lower()
     user = await db.users.find_one({"email": email})
     if not user:
@@ -575,22 +615,10 @@ async def google_session(request: Request, response: Response):
     else:
         user_id = user["user_id"]
         await db.users.update_one({"user_id": user_id}, {"$set": {"picture": data.get("picture"), "name": data.get("name", user.get("name")), "auth_provider": "google"}})
-    # Store session
-    session_token = data["session_token"]
-    await db.user_sessions.insert_one({
-        "user_id": user_id, "session_token": session_token,
-        "expires_at": (now_utc() + timedelta(days=7)).isoformat(),
-        "created_at": now_utc().isoformat()
-    })
-    response.set_cookie(
-        key="session_token", value=session_token,
-        httponly=True, secure=True, samesite="none",
-        max_age=7 * 24 * 60 * 60, path="/"
-    )
-    # Also set access_token JWT for unified auth
-    jwt_tok = create_access_token(user_id, email)
-    set_auth_cookie(response, jwt_tok)
-    return {"user_id": user_id, "email": email, "name": data.get("name"), "picture": data.get("picture"), "token": jwt_tok}
+    res = RedirectResponse(f"{APP_BASE_URL}/dashboard", status_code=302)
+    set_auth_cookie(res, create_access_token(user_id, email))
+    res.delete_cookie(OIDC_STATE_COOKIE, path="/api/auth/oidc")
+    return res
 
 # ----------------------
 # Organizations
@@ -3654,7 +3682,6 @@ async def startup():
     await db.tasks.create_index("org_id")
     await db.sprints.create_index("sprint_id", unique=True)
     await db.time_entries.create_index("entry_id", unique=True)
-    await db.user_sessions.create_index("session_token", unique=True)
     await db.invites.create_index("invite_id", unique=True)
     await db.invites.create_index("expires_at", expireAfterSeconds=0)  # TTL: Mongo deletes expired invites
     await db.password_resets.create_index("token_hash")

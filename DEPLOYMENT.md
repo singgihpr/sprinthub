@@ -58,11 +58,20 @@ chmod 600 .env
 | `JWT_SECRET` | yes | Token signing key. Backend exits if missing. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | no | Seeded admin, defaults `widiardhana@gmail.com` / `Admin@1234` — **change these** |
 | `APP_BASE_URL` | no | Public URL used in invite links. Invite emails are only sent when it is `https://` |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ISSUER_URL` | no | Google sign-in; the issuer defaults to `https://accounts.google.com`. Also needs `APP_BASE_URL` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | no | SMTP email; takes precedence over the Emergent proxy when `SMTP_HOST` is set |
 | `EMERGENT_EMAIL_KEY`, `EMAIL_FROM_NAME` | no | Transactional email via the Emergent proxy; with neither SMTP nor this key set, sending is skipped with a log warning |
 | `WEBHOOK_CRON_SECRET` | no | Bearer token for the two `/api/cron/*` endpoints; they 401 without it |
 
 `MONGO_URL` is set by compose (`mongodb://mongo:27017`) — do not put it in `.env`.
+
+### Google sign-in
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), **APIs & Services → Credentials**, create an OAuth client ID of type **Web application**.
+2. Add the authorized redirect URI `{APP_BASE_URL}/api/auth/oidc/callback`. It must match exactly, e.g. `https://yourdomain.com/api/auth/oidc/callback` or `http://localhost:8030/api/auth/oidc/callback`.
+3. Set `APP_BASE_URL`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in `.env`, then `docker compose up -d backend`.
+
+On failure the user returns to `/login?error=google`; the reason is in `docker compose logs backend | grep "Google sign-in"`.
 
 ### Email with Brevo
 
@@ -112,7 +121,7 @@ docker compose logs backend | grep -i "startup complete"
 
 Then browse to `http://VM_IP/` and log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 
-Google OAuth login will not work here — it validates sessions against the Emergent preview environment. Use email/password.
+Google sign-in works once `OIDC_*` and `APP_BASE_URL` are set and you browse through `APP_BASE_URL` (see "Google sign-in"); otherwise use email/password.
 
 ## 7. TLS (optional)
 

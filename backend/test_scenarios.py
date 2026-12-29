@@ -19,7 +19,10 @@ OWN, ADM, MGR, MEM, GST, ANY, STAFF = "Owner", "Admin", "Manager", "Member", "Gu
 
 MODULES = [
     ("AUTH", "Auth & Workspace", [
-        ("Login", "Login dengan Google", ANY, "Akun Google terdaftar", "1. Buka /login\n2. Klik \"Continue with Google\"\n3. Pilih akun", "Akun Google tim", "Masuk ke Dashboard workspace terakhir", H, POS),
+        ("Login", "Login dengan Google", ANY, "Akun Google terdaftar", "1. Buka /login\n2. Klik \"Continue with Google\"\n3. Pilih akun", "Akun Google tim", "Halaman Google menampilkan domain SprintHub (bukan emergentagent.com); setelah memilih akun, masuk ke Dashboard workspace terakhir", H, POS),
+        ("Login", "Login Google untuk akun email yang sudah ada", ANY, "Akun email terdaftar dengan alamat Gmail/Workspace yang sama", "1. Buka /login\n2. Klik \"Continue with Google\"\n3. Pilih akun dengan email yang sama", "Akun Google dengan email terdaftar", "Masuk ke akun yang sama; workspace dan task tetap ada, tidak ada akun ganda", H, POS),
+        ("Login", "Login Google dibatalkan", ANY, "Belum login", "1. Klik \"Continue with Google\"\n2. Klik Cancel di halaman Google", "-", "Kembali ke /login dengan pesan \"Google sign-in failed\"; tidak login", M, NEG),
+        ("Login", "Callback Google tanpa sesi login yang sah", ANY, "Belum login", "1. Buka /api/auth/oidc/callback?code=abc&state=xyz langsung", "code dan state asal", "Diarahkan ke /login dengan pesan \"Google sign-in failed\"; tidak login", H, NEG),
         ("Login", "Login dengan email dan password", ANY, "Akun email terdaftar", "1. Buka /login\n2. Isi email dan password\n3. Klik Sign in", "email + password benar", "Masuk ke Dashboard", H, POS),
         ("Login", "Password salah", ANY, "Akun email terdaftar", "1. Isi email benar, password salah\n2. Sign in", "password salah", "Pesan error, tetap di halaman login", H, NEG),
         ("Password", "Forgot password", ANY, "Akun email terdaftar", "1. /login > Forgot password?\n2. Isi email > Send reset link\n3. Buka link di email\n4. Isi password baru dua kali", "password baru", "Pesan netral tampil; email berisi link; setelah simpan diarahkan ke login dan password baru berlaku", H, POS),

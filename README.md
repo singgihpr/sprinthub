@@ -76,7 +76,7 @@ App at http://localhost:3000.
 
 Seeded admin: `widiardhana@gmail.com` / `Admin@1234` (or your `ADMIN_EMAIL`/`ADMIN_PASSWORD` overrides). Email/password signup also available.
 
-Google OAuth login does **not** work locally — it validates sessions against the Emergent preview environment.
+Google sign-in needs `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `APP_BASE_URL`, with frontend and `/api` on the same origin (the Docker stack on http://localhost:8030). See "Google sign-in" in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Tests
 

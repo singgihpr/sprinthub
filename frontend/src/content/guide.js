@@ -8,6 +8,7 @@ export const GUIDE = [
     id: "mulai", title: "Mulai cepat", path: "/dashboard",
     intro: "SprintHub mengatur pekerjaan tim dalam workspace. Di dalam workspace ada project, sprint, dan task.",
     steps: [
+      "Masuk dengan \"Continue with Google\" atau dengan email dan password di halaman login.",
       "Pilih atau buat workspace dari nama workspace di pojok kiri atas.",
       "Buat project di menu Projects, lalu tambahkan anggotanya.",
       "Buat sprint di menu Sprints bila tim bekerja per sprint.",
@@ -15,6 +16,7 @@ export const GUIDE = [
       "Pantau pekerjaan Anda sendiri di My Work, dan notifikasi di Inbox.",
     ],
     tips: [
+      "Login Google memakai akun SprintHub dengan alamat email yang sama. Bila belum ada, akun dan workspace baru dibuat otomatis.",
       "Tekan Ctrl+K (⌘K di Mac) untuk mencari apa saja.",
       "Tekan ? untuk melihat semua shortcut keyboard.",
       "Tim QA bisa mengunduh dokumen test skenario dari tombol \"Download test skenario (.xlsx)\" di halaman Help (bukan untuk guest).",

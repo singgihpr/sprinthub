@@ -2,6 +2,13 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.25", date: "2026-12-29", title: "Login Google langsung ke SprintHub",
+    items: [
+      ["fixed", "\"Continue with Google\" kini langsung memakai login Google milik SprintHub, tidak lagi melewati emergentagent.com. Akun dan workspace Anda tetap sama."],
+      ["improved", "Jika login Google gagal atau dibatalkan, halaman login menampilkan pesan error."],
+    ],
+  },
+  {
     version: "1.24", date: "2026-12-29", title: "Assignee selalu bisa membuka task-nya",
     items: [
       ["fixed", "Orang yang di-assign ke task di project yang belum diikutinya mendapat notifikasi, tetapi task-nya tidak bisa dibuka. Sekarang, bila Owner, Admin, atau Manager meng-assign orang itu, ia otomatis menjadi anggota project tersebut."],
