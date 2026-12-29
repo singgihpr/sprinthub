@@ -1,18 +1,18 @@
-import React, { useState } from "react";
-import { api } from "@/lib/api";
+import React, { useRef, useState } from "react";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
-import { Play, Trash, CaretDown, CaretRight, FolderOpen, Eye, Plus, Lock, WarningCircle } from "@phosphor-icons/react";
+import { Play, Trash, CaretDown, CaretRight, FolderOpen, Eye, Plus, Lock, WarningCircle, X } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
 import TagPicker, { Tag } from "@/components/TagPicker";
 import { TitleCell, MenuCell, DateCell, SaveOnClose, cellButton, hoverButton } from "@/components/InlineCells";
-import QuickAdd from "@/components/QuickAdd";
 import BulkBar from "@/components/BulkBar";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, statusesOf, unionStatuses, doneFirst, textOn, cap } from "@/lib/tasks";
+import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, statusInProject, statusesOf, unionStatuses, listOrder, textOn, cap } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -23,6 +23,120 @@ const PRIO = {
 const PrioBadge = ({ value }) => <Badge variant="outline" className={`${PRIO[value]} border-0 font-normal capitalize`}>{value}</Badge>;
 const PRIO_OPTIONS = Object.keys(PRIO).map((v) => ({ value: v, label: cap(v), render: <PrioBadge value={v} /> }));
 const Dot = ({ color }) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />;
+const StatusBadge = ({ status }) => (
+  <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-card"><Dot color={status.color} />{status.label}</Badge>
+);
+const statusOptions = (project) => statusesOf(project).map((s) => ({ value: s.key, label: s.label, render: <><Dot color={s.color} />{s.label}</> }));
+const ProjectBadge = ({ project }) => <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{project?.key || "—"}</span>;
+const projectOptions = (projects) => projects.map((p) => ({ value: p.project_id, label: p.name, render: <><Dot color={p.color} />{p.name}</> }));
+const People = ({ ids, memberMap }) => (ids.length ? (
+  <span className="flex items-center gap-2">
+    <AvatarStack ids={ids} memberMap={memberMap} />
+    <span className="text-slate-700 text-xs hidden sm:inline truncate max-w-[9rem]">
+      {ids.length === 1 ? (memberMap[ids[0]]?.name || memberMap[ids[0]]?.email) : `${ids.length} people`}
+    </span>
+  </span>
+) : <span className="text-slate-400 text-xs">Unassigned</span>);
+
+// "+ Add task" under a section: a row with the same columns as the tasks above it. Enter or Save creates
+// the task; the choices stay for the next one. newTask(status, projectId) gives the defaults from the filters.
+function QuickAddRow({ id, status, projectId, newTask, projects, members, memberMap, showProjectCol, colCount, onCreated }) {
+  const { currentOrg } = useOrg();
+  const [draft, setDraft] = useState(null); // null = closed
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  const set = (fields) => setDraft((d) => ({ ...d, ...fields }));
+
+  const start = () => {
+    const has = (p) => statusesOf(p).some((s) => s.key === status);
+    let fields = newTask(status, projectId);
+    if (!fields) { toast.error("Create a project first"); return; }
+    // The last used project may not have this section's status: take one that does.
+    const other = !has(fields.project) && projects.find(has);
+    if (other) fields = newTask(status, other.project_id);
+    setDraft({ title: "", project_id: fields.project.project_id, status: statusInProject(fields.project, { status }).key,
+      priority: "medium", assignee_ids: fields.assignee_ids, due_date: null });
+  };
+
+  const submit = async () => {
+    input.current?.focus();
+    const title = draft.title.trim();
+    if (!title || busy) return;
+    setBusy(true);
+    try {
+      const { sprint_id, tags } = newTask(draft.status, draft.project_id); // the sprint filter only fits its own project
+      await api.post(`/orgs/${currentOrg.org_id}/tasks`, { ...draft, title, sprint_id, tags });
+      localStorage.setItem("quick_add_project", draft.project_id);
+      set({ title: "" });
+      onCreated();
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!draft) {
+    return (
+      <tr className="border-t border-slate-100">
+        <td colSpan={colCount} className="px-4 py-1.5">
+          <button type="button" onClick={start} data-testid={`quick-add-${id}`} className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-indigo-600">
+            <Plus size={14} /> Add task
+          </button>
+        </td>
+      </tr>
+    );
+  }
+  const project = projects.find((p) => p.project_id === draft.project_id);
+  const current = statusInProject(project, draft);
+  return (
+    <tr className="border-t border-slate-100" data-testid={`quick-add-row-${id}`}>
+      <td className="px-4 py-1.5">
+        <input ref={input} autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} readOnly={busy}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter") { e.preventDefault(); submit(); }
+            if (e.key === "Escape") setDraft(null);
+          }}
+          placeholder="Task title, then Enter" aria-label="New task title" data-testid={`quick-add-input-${id}`}
+          className="w-full min-w-40 max-w-md rounded-md border border-indigo-300 bg-card px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200" />
+      </td>
+      {showProjectCol && (
+        <td className="px-4 py-1.5 hidden lg:table-cell">
+          <MenuCell label={`Project: ${project?.name}`} value={draft.project_id} options={projectOptions(projects)} data-testid={`quick-add-project-${id}`}
+            onSave={(v) => set({ project_id: v, status: statusInProject(projects.find((p) => p.project_id === v), { status: current.key, status_category: current.category }).key })}>
+            <ProjectBadge project={project} />
+          </MenuCell>
+        </td>
+      )}
+      <td className="px-4 py-1.5">
+        <MenuCell label={`Status: ${current.label}`} value={draft.status} options={statusOptions(project)} onSave={(v) => set({ status: v })} data-testid={`quick-add-status-${id}`}>
+          <StatusBadge status={current} />
+        </MenuCell>
+      </td>
+      <td className="px-4 py-1.5 hidden md:table-cell">
+        <MenuCell label={`Priority: ${draft.priority}`} value={draft.priority} options={PRIO_OPTIONS} onSave={(v) => set({ priority: v })} data-testid={`quick-add-priority-${id}`}>
+          <PrioBadge value={draft.priority} />
+        </MenuCell>
+      </td>
+      <td className="px-4 py-1.5">
+        <PeoplePicker value={draft.assignee_ids} onChange={(ids) => set({ assignee_ids: ids })} members={members} className={cellButton} aria-label="Assignees" data-testid={`quick-add-assignees-${id}`}>
+          <People ids={draft.assignee_ids} memberMap={memberMap} />
+        </PeoplePicker>
+      </td>
+      <td className="px-4 py-1.5 text-slate-600 text-xs hidden md:table-cell">
+        <DateCell label={`Due date: ${draft.due_date || "none"}`} value={draft.due_date} onSave={(v) => set({ due_date: v })} data-testid={`quick-add-due-${id}`} />
+      </td>
+      <td className="hidden lg:table-cell" />
+      <td className="px-2 sm:px-4 py-1.5 sticky right-0 bg-card">
+        <div className="flex items-center justify-end gap-1">
+          <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={busy || !draft.title.trim()} onClick={submit} data-testid={`quick-add-save-${id}`}>Save</Button>
+          <IconAction label="Cancel" onClick={() => setDraft(null)} data-testid={`quick-add-cancel-${id}`}><X size={14} /></IconAction>
+        </div>
+      </td>
+    </tr>
+  );
+}
 
 export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask, saveTask }) {
   const { currentOrg } = useOrg();
@@ -46,7 +160,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
   const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
   const allTags = [...new Set(allTasks.flatMap((t) => t.tags || []))].sort();
-  const statuses = doneFirst(unionStatuses(projects));
+  const statuses = listOrder(unionStatuses(projects));
   const statusByKey = Object.fromEntries(statuses.map((x) => [x.key, x]));
 
   const startTimer = async (task) => {
@@ -73,17 +187,6 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
 
   const renderOne = (t, showProjectCol, children, depth) => {
     const status = statusMeta(t, projectMap);
-    const statusBadge = (
-      <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-card"><Dot color={status.color} />{status.label}</Badge>
-    );
-    const people = (who) => (who.length ? (
-      <span className="flex items-center gap-2">
-        <AvatarStack ids={who} memberMap={memberMap} />
-        <span className="text-slate-700 text-xs hidden sm:inline truncate max-w-[9rem]">
-          {who.length === 1 ? (memberMap[who[0]]?.name || memberMap[who[0]]?.email) : `${who.length} people`}
-        </span>
-      </span>
-    ) : <span className="text-slate-400 text-xs">Unassigned</span>);
     const logged = t.logged_minutes || 0;
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
@@ -137,16 +240,22 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         </td>
         {showProjectCol && (
           <td className="px-4 py-3 hidden lg:table-cell">
-            <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{projectMap[t.project_id]?.key || "—"}</span>
+            {/* A subtask is always in its parent's project. */}
+            {canEdit && !t.parent_id ? (
+              <MenuCell label={`Project: ${projectMap[t.project_id]?.name || "none"}`} value={t.project_id} options={projectOptions(projects)}
+                onSave={(v) => saveTask(t, { project_id: v })} data-testid={`row-project-${t.task_id}`}>
+                <ProjectBadge project={projectMap[t.project_id]} />
+              </MenuCell>
+            ) : <ProjectBadge project={projectMap[t.project_id]} />}
           </td>
         )}
         <td className="px-4 py-3">
           {canEdit ? (
             <MenuCell label={`Status: ${status.label}`} value={t.status} onSave={(v) => saveTask(t, { status: v })} data-testid={`row-status-${t.task_id}`}
-              options={statusesOf(projectMap[t.project_id]).map((s) => ({ value: s.key, label: s.label, render: <><Dot color={s.color} />{s.label}</> }))}>
-              {statusBadge}
+              options={statusOptions(projectMap[t.project_id])}>
+              <StatusBadge status={status} />
             </MenuCell>
-          ) : statusBadge}
+          ) : <StatusBadge status={status} />}
         </td>
         <td className="px-4 py-3 hidden md:table-cell">
           {canEdit ? (
@@ -160,11 +269,11 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
             <SaveOnClose value={assigneesOf(t)} onSave={(ids) => saveTask(t, { assignee_ids: ids })}>
               {(picker) => (
                 <PeoplePicker {...picker} members={members} className={cellButton} aria-label="Assignees" data-testid={`row-assignees-${t.task_id}`}>
-                  {people(picker.value)}
+                  <People ids={picker.value} memberMap={memberMap} />
                 </PeoplePicker>
               )}
             </SaveOnClose>
-          ) : people(assigneesOf(t))}
+          ) : <People ids={assigneesOf(t)} memberMap={memberMap} />}
         </td>
         <td className="px-4 py-3 text-slate-600 text-xs hidden md:table-cell">
           {canEdit ? (
@@ -230,12 +339,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               )}
               {(st ? top.filter((t) => t.status === st) : top).map((t) => renderRow(t, showProjectCol, childrenOf(t.task_id)))}
               {newTask && (st || statusFilter !== "all") && (
-                <tr className="border-t border-slate-100">
-                  <td colSpan={colCount} className="px-4 py-1.5">
-                    <QuickAdd id={`list-${groupId}-${st || statusFilter}`} status={st || statusFilter} onCreated={reload}
-                      newTask={(status) => newTask(status, projectId)} />
-                  </td>
-                </tr>
+                <QuickAddRow id={`list-${groupId}-${st || statusFilter}`} status={st || statusFilter} projectId={projectId} newTask={newTask}
+                  projects={projects} members={members} memberMap={memberMap} showProjectCol={showProjectCol} colCount={colCount} onCreated={reload} />
               )}
             </React.Fragment>
             );

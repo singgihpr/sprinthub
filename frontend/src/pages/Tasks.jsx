@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack, UploadSimple } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, unionStatuses, doneFirst, taskKey } from "@/lib/tasks";
+import { assigneesOf, unionStatuses, listOrder, taskKey } from "@/lib/tasks";
 import { api } from "@/lib/api";
 import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
@@ -105,7 +105,7 @@ export default function Tasks() {
   });
   // Previous/next in the detail panel follow the status grouping used by List and Board.
   const statusList = unionStatuses(projectFilter === "all" ? projects : projects.filter((p) => p.project_id === projectFilter));
-  const statusOrder = (view === "list" ? doneFirst(statusList) : statusList).map((s) => s.key);
+  const statusOrder = (view === "list" ? listOrder(statusList) : statusList).map((s) => s.key);
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
   const allTags = [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
 

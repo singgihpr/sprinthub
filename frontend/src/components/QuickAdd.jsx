@@ -9,7 +9,7 @@ import { statusesOf } from "@/lib/tasks";
 // so several tasks can be typed one after another.
 let lastUsed = null;
 
-// "+ Add task" in a List section or Board column: type a title, press Enter.
+// "+ Add task" in a Board column: type a title, press Enter. The List has its own row, QuickAddRow.
 // newTask(status) returns the fields for the new task (project, assignees, sprint, tags) or null.
 export default function QuickAdd({ id, status, newTask, onCreated, className = "" }) {
   const { currentOrg } = useOrg();

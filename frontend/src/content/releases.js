@@ -2,6 +2,16 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.26", date: "2026-12-29", title: "Pilih project dan atribut lain langsung di List",
+    items: [
+      ["new", "List: pindahkan task ke project lain langsung dari barisnya. Klik nilai di kolom Project, lalu pilih project baru. Tidak perlu membuka detail task."],
+      ["improved", "\"+ Add task\" di List kini berupa baris dengan kolom yang sama seperti task lain: isi judul dan pilih Project, Status, Priority, Assignee, dan Due sebelum menyimpan dengan Enter atau tombol Save."],
+      ["improved", "Pilihan di baris \"+ Add task\" dipertahankan untuk task berikutnya. Esc atau tombol ✕ untuk menutup."],
+      ["improved", "List: urutan section kini Done, lalu status aktif (In Progress, In Review), lalu To Do."],
+      ["fixed", "Tombol akun di kiri bawah sidebar selalu terlihat, tidak perlu scroll ke bawah halaman lagi."],
+    ],
+  },
+  {
     version: "1.25", date: "2026-12-29", title: "Login Google langsung ke SprintHub",
     items: [
       ["fixed", "\"Continue with Google\" kini langsung memakai login Google milik SprintHub, tidak lagi melewati emergentagent.com. Akun dan workspace Anda tetap sama."],

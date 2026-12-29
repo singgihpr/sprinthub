@@ -21,8 +21,8 @@ export function unionStatuses(projects) {
   for (const p of projects.length ? projects : [null]) for (const s of statusesOf(p)) if (!seen.has(s.key)) seen.set(s.key, s);
   return [...seen.values()].sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
 }
-// The List shows Done first, then the others in workflow order.
-export const doneFirst = (statuses) => [...statuses.filter((s) => s.category === "done"), ...statuses.filter((s) => s.category !== "done")];
+// The List shows Done first, then Active, then Not started; workflow order within each.
+export const listOrder = (statuses) => ["done", "active", "todo"].flatMap((c) => statuses.filter((s) => s.category === c));
 export const STATUS_COLORS = ["#6366F1", "#EC4899", "#14B8A6", "#F97316", "#8B5CF6", "#06B6D4", "#84CC16", "#EF4444", "#EAB308", "#94A3B8", "#3B82F6", "#F59E0B", "#10B981"];
 // Dark or white text, whichever reads better on this #rrggbb background.
 export const textOn = (hex) => {
@@ -34,6 +34,8 @@ export const statusMeta = (t, projectMap = {}) =>
   statusesOf(projectMap[t.project_id]).find((s) => s.key === t.status) || BUILTIN[t.status] || { key: t.status, label: t.status, color: "#94A3B8", category: categoryOf(t) };
 // First status of a category in a project (used to tick a subtask done, or reopen it).
 export const firstStatus = (project, category) => statusesOf(project).find((s) => s.category === category) || statusesOf(project)[0];
+// Status of a task moved to another project: the same one if it exists there, else the first of its category (same as the backend).
+export const statusInProject = (project, t) => statusesOf(project).find((s) => s.key === t.status) || firstStatus(project, categoryOf(t));
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // Tasks made before multi-assignee only have assignee_id.

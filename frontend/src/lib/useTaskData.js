@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
-import { statusesOf } from "@/lib/tasks";
+import { statusesOf, statusInProject } from "@/lib/tasks";
 
 // Tasks, projects, members and sprints of the current workspace, reloaded on "data-changed".
 export default function useTaskData() {
@@ -34,7 +34,11 @@ export default function useTaskData() {
     setData((d) => {
       const project = d.projects.find((p) => p.project_id === task.project_id);
       const status = fields.status && statusesOf(project).find((s) => s.key === fields.status);
-      const shown = status ? { ...fields, status_category: status.category } : fields;
+      let shown = status ? { ...fields, status_category: status.category } : fields;
+      if (fields.project_id) { // the server also leaves the sprint and keeps or maps the status
+        const moved = statusInProject(d.projects.find((p) => p.project_id === fields.project_id), task);
+        shown = { sprint_id: null, status: moved.key, status_category: moved.category, ...shown };
+      }
       return { ...d, tasks: d.tasks.map((t) => (t.task_id === task.task_id ? { ...t, ...shown } : t)) };
     });
     pending.current += 1;

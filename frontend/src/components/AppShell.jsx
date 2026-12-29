@@ -99,9 +99,9 @@ export default function AppShell() {
 
   return (
     <div className="min-h-screen flex bg-slate-50">
-      {/* Sidebar: fixed drawer below md, static column from md up */}
+      {/* Sidebar: fixed drawer below md, stays in view from md up (only the menu scrolls) */}
       {navOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
-      <aside className={`w-64 bg-card border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:static md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`w-64 bg-card border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:sticky md:z-10 md:h-dvh md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="p-4 border-b border-slate-200 flex items-center gap-1">
           <div className="flex-1 min-w-0">
           <DropdownMenu open={orgMenuOpen} onOpenChange={setOrgMenuOpen}>

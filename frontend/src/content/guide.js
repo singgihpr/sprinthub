@@ -60,7 +60,7 @@ export const GUIDE = [
     id: "tasks-views", title: "Tasks: tampilan", path: "/tasks",
     intro: "Menu Tasks menampilkan task dalam lima tampilan.",
     steps: [
-      "List: tabel task per status, dengan warna tiap status dan section Done paling atas. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
+      "List: tabel task per status, dengan warna tiap status dengan urutan section Done, status aktif (In Progress, In Review), lalu To Do. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
       "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status. Klik label \"x/y subtasks\" di kartu untuk melihat subtask-nya.",
       "Gantt: garis waktu dari start date sampai due date, dengan panah dependency. Panah merah berarti task mulai sebelum task yang ditunggunya jatuh tempo.",
       "Calendar: task pada due date-nya. Geser task ke hari lain untuk mengubah due date; start date ikut bergeser.",
@@ -89,8 +89,10 @@ export const GUIDE = [
     steps: [
       "\"New task\" atau tombol C membuka form lengkap: judul, deskripsi, project, sprint, beberapa assignee, priority, tanggal, tag, dan pengulangan.",
       "Quick add: klik \"+ Add task\" di bawah section List atau kolom Board, ketik judul, tekan Enter. Ulangi untuk task berikutnya; Esc untuk berhenti.",
-      "Task dari quick add mengikuti status section tersebut serta filter project, assignee, sprint, dan tag yang aktif.",
-      "Edit di baris: di List, klik Status, Priority, Assignee, Due, atau tag pada baris task untuk mengubahnya langsung. Pilihan assignee dan tag tersimpan saat menunya ditutup.",
+      "Di List, baris \"+ Add task\" juga bisa langsung diisi Project, Status, Priority, Assignee, dan Due. Simpan dengan Enter di kolom judul atau tombol Save; pilihannya dipakai lagi untuk task berikutnya.",
+      "Nilai awal task dari quick add mengikuti status section tersebut serta filter project, assignee, sprint, dan tag yang aktif.",
+      "Edit di baris: di List, klik Project, Status, Priority, Assignee, Due, atau tag pada baris task untuk mengubahnya langsung. Pilihan assignee dan tag tersimpan saat menunya ditutup.",
+      "Pindah project di List: klik kolom Project (tampil di layar lebar, kecuali saat \"Group by project\"). Subtask ikut pindah, sprint dan custom field dikosongkan, dan status disesuaikan bila tidak ada di project baru. Subtask tidak bisa dipindah sendiri; pindahkan parent-nya.",
       "Ganti judul di List: arahkan kursor ke baris, klik ikon pensil (Rename) di samping judul, ketik judul baru, lalu Enter. Esc untuk batal. Klik judulnya untuk membuka detail task.",
       "Edit massal: di List, centang task (atau centang section untuk memilih semua di status itu). Bar di bawah layar muncul.",
       "Dari bar itu, ubah Status, Priority, Sprint, tambah atau hapus assignee, set due date, atau Delete.",
