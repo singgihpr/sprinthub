@@ -193,6 +193,19 @@ chown -R 10001 /var/lib/docker/volumes/sprinthub_uploads/_data
 
 These snapshots sit on the same disk as the app. They protect against deleted files, not against losing the server: for that, also enable Linode Backups or copy `/root/backups` off the server.
 
+## Disk space
+
+Container logs are capped at 3 files of 10 MB per service (`logging` in `docker-compose.yml`). Every deploy also adds Docker build cache, so a weekly job on the server removes cache not used for 7 days. It covers all apps on the host and does not touch images, containers or volumes. Install it once:
+
+```bash
+cat > /etc/cron.d/docker-build-cache <<'CRON'
+# Sunday 03:00 WIB = Saturday 20:00 UTC
+0 20 * * 6 root docker builder prune -af --filter until=168h 2>&1 | tail -1 >> /var/log/docker-build-cache.log
+CRON
+```
+
+Check: `docker system df` and `tail /var/log/docker-build-cache.log`.
+
 ## Deploy from local
 
 Production (`sprinthub.salamsolusi.com`) is a git checkout in `/opt/sprinthub` on the Linode, behind the host nginx (TLS via Certbot, `proxy_pass http://127.0.0.1:8030`). The `web` port is bound to `127.0.0.1` so it is only reachable through nginx.

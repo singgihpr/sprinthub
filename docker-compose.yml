@@ -1,7 +1,15 @@
+# Docker keeps container logs without a limit by default (Mongo's once reached 10 GB).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mongo:
     image: mongo:7
     restart: unless-stopped
+    logging: *logging
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -16,6 +24,7 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       MONGO_URL: mongodb://mongo:27017
@@ -37,6 +46,7 @@ services:
       args:
         REACT_APP_BACKEND_URL: ""
     restart: unless-stopped
+    logging: *logging
     ports:
       - "127.0.0.1:8030:80"   # loopback only: reach it through the host reverse proxy
     depends_on:
