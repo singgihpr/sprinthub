@@ -2,6 +2,15 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.24", date: "2026-12-29", title: "Assignee selalu bisa membuka task-nya",
+    items: [
+      ["fixed", "Orang yang di-assign ke task di project yang belum diikutinya mendapat notifikasi, tetapi task-nya tidak bisa dibuka. Sekarang, bila Owner, Admin, atau Manager meng-assign orang itu, ia otomatis menjadi anggota project tersebut."],
+      ["improved", "Member hanya bisa meng-assign orang yang sudah menjadi anggota project. Bila belum, muncul pesan untuk meminta Manager menambahkannya."],
+      ["fixed", "Notifikasi dan pengingat due date hanya dikirim ke orang yang bisa membuka task-nya."],
+      ["improved", "Jika perubahan task ditolak, pesan error kini menyebutkan alasannya."],
+    ],
+  },
+  {
     version: "1.23", date: "2026-12-29", title: "Edit task langsung di List",
     items: [
       ["new", "Status, priority, assignee, due date, dan tag bisa diubah langsung di baris task pada tampilan List: klik nilainya, lalu pilih yang baru. Tidak perlu membuka detail task."],

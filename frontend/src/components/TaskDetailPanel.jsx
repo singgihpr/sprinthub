@@ -19,7 +19,7 @@ import TagPicker from "@/components/TagPicker";
 import RichTextEditor from "@/components/RichTextEditor";
 import TaskAttachments from "@/components/TaskAttachments";
 import TaskDevLinks from "@/components/TaskDevLinks";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
 import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, scheduleClashesOf, shiftAfter, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
@@ -154,7 +154,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
     queue.current = queue.current
       .then(() => api.patch(base, fields))
       .then(({ data }) => { if (pending.current === 1) setT(data); })
-      .catch(() => toast.error("Could not save the change"))
+      .catch((e) => toast.error(formatApiErrorDetail(e.response?.data?.detail)))
       .finally(() => {
         pending.current -= 1;
         if (pending.current === 0) { onChanged?.(); loadActivity(); }

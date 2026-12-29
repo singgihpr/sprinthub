@@ -638,6 +638,32 @@ def main():
     acts = [a for a in owner.get(f"{BASE}/orgs/{oid}/activity").json()["items"] if a["action"] == "member_removed"]
     assert len(acts) == 2, acts
     owner.delete(f"{BASE}/orgs/{oid}/tasks/{rm_task['task_id']}")
+
+    # Assigning gives access to the project; a plain member cannot give it, and nobody is told about a task they cannot open.
+    boss, mem, out = user("boss"), user("mem"), user("outsider")
+    for u, role in ((boss, "manager"), (mem, "member"), (out, "member")):
+        assert owner.post(mb, json={"email": u.email, "name": role, "role": role}).is_success
+    p2 = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Access", "key": "ACC"}).json()["project_id"]
+    for u in (boss, mem):
+        assert owner.post(f"{BASE}/orgs/{oid}/projects/{p2}/members", json={"user_id": u.user_id}).is_success
+    tasks = f"{BASE}/orgs/{oid}/tasks"
+    seen = lambda u: {x["task_id"] for x in u.get(tasks).json()}
+    noted = lambda u: len([n for n in owner_notes(u) if n["task_id"] == at])
+    owner_notes = lambda u: (lambda d: d["items"] if isinstance(d, dict) else d)(u.get(f"{BASE}/orgs/{oid}/notifications").json())
+    at = mem.post(tasks, json={"title": "Access", "project_id": p2}).json()["task_id"]
+    r = mem.patch(f"{tasks}/{at}", json={"assignee_ids": [out.user_id]})
+    assert r.status_code == 403 and "outsider" in r.json()["detail"], r.text
+    assert mem.post(tasks, json={"title": "No", "project_id": p2, "assignee_ids": [out.user_id]}).status_code == 403
+    assert mem.post(f"{tasks}/{at}/comments", json={"body": "x", "assignee_id": out.user_id}).status_code == 403
+    assert mem.post(f"{tasks}/{at}/comments", json={"body": f"hi @{out.email}"}).is_success and noted(out) == 0
+    assert boss.patch(f"{tasks}/{at}", json={"assignee_ids": [out.user_id]}).is_success
+    assert at in seen(out) and noted(out) == 1
+    assert mem.patch(f"{tasks}/{at}", json={"assignee_ids": [out.user_id, mem.user_id]}).is_success
+    before = noted(out)
+    assert owner.delete(f"{BASE}/orgs/{oid}/projects/{p2}/members/{out.user_id}").is_success
+    assert mem.patch(f"{tasks}/{at}", json={"title": "Still editable"}).is_success and noted(out) == before and at not in seen(out)
+    p3 = owner.post(f"{BASE}/orgs/{oid}/projects", json={"name": "Target", "key": "TGT"}).json()["project_id"]
+    assert owner.patch(f"{tasks}/{at}", json={"project_id": p3}).is_success and at in seen(out)  # moving keeps assignees in
     print("ok: roles, guest access and analytics period")
 
 

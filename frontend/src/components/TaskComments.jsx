@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
 import { Textarea } from "@/components/ui/textarea";
@@ -227,8 +227,8 @@ export default function TaskComments({ taskId, members }) {
     try {
       await api.post(base, { body, assignee_id: assigneeId, parent_id: parentId });
       await load();
-    } catch {
-      toast.error("Failed to post comment");
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
       throw new Error("post failed");
     }
   };

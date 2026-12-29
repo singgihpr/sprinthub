@@ -1133,9 +1133,36 @@ async def clean_people(org_id: str, ids: list) -> list:
     members = await org_member_ids(org_id)
     return list(dict.fromkeys(i for i in ids or [] if i in members))
 
+async def project_people(org_id: str, project_id: str) -> set:
+    """Everyone who can open the project: its members, and the workspace's owners and admins."""
+    ms = await db.memberships.find({"org_id": org_id}, {"_id": 0, "user_id": 1, "role": 1}).to_list(1000)
+    pm = await db.project_members.find({"org_id": org_id, "project_id": project_id}, {"_id": 0, "user_id": 1}).to_list(1000)
+    in_project = {p["user_id"] for p in pm}
+    return {m["user_id"] for m in ms if m["role"] in ("owner", "admin") or m["user_id"] in in_project}
+
+async def ensure_can_open(org_id: str, project_id: str, ids: list, user: dict):
+    """People given work in a project must be able to open it. Whoever may manage project members
+    (manager and up) adds them by assigning; anyone else is refused."""
+    can_open = await project_people(org_id, project_id)
+    missing = [i for i in dict.fromkeys(ids) if i not in can_open]
+    if not missing:
+        return
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin", "manager"):
+        found = await db.users.find({"user_id": {"$in": missing}}, {"_id": 0, "name": 1, "email": 1}).to_list(100)
+        names = ", ".join(u.get("name") or u["email"] for u in found)
+        raise HTTPException(status_code=403, detail=f"Not in this project: {names}. Ask a manager to add them first.")
+    for uid in missing:
+        await db.project_members.update_one(
+            {"org_id": org_id, "project_id": project_id, "user_id": uid},
+            {"$setOnInsert": {"role": "member", "added_at": now_utc().isoformat(), "added_by": user["user_id"]}}, upsert=True)
+
 async def notify(org_id: str, task: dict, actor_id: str, activity: dict, extra: tuple = ()):
-    """In-app notification for the task's watchers and assignees (never the actor)."""
+    """In-app notification for the task's watchers and assignees (never the actor),
+    except people who cannot open the task's project."""
     recipients = (set(task.get("watcher_ids") or []) | set(task_assignees(task)) | set(extra)) - {actor_id}
+    if recipients:
+        recipients &= await project_people(org_id, task["project_id"])
     if not recipients:
         return
     now = now_utc().isoformat()
@@ -1235,6 +1262,7 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "completed_at": now_utc().isoformat() if st["category"] == "done" else None,
         "parent_id": body.parent_id, "checklist": checklist,
     }
+    await ensure_can_open(org_id, body.project_id, assignee_ids, user)
     await insert_task(doc)
     await log_activity(org_id, doc, user["user_id"], "created")
     if body.parent_id:
@@ -1398,6 +1426,14 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     updates["updated_at"] = now_utc().isoformat()
     if updates.get("sprint_id"):
         updates["former_sprint_name"] = None
+    people = updates.get("assignee_ids", task_assignees(task))
+    if moving:  # subtasks move along, with their assignees
+        async for sub in db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0, "assignee_ids": 1, "assignee_id": 1}):
+            people = people + task_assignees(sub)
+        people = await clean_people(org_id, people)
+    else:
+        people = [i for i in people if i not in task_assignees(task)]
+    await ensure_can_open(org_id, updates.get("project_id", task["project_id"]), people, user)
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -2612,6 +2648,7 @@ async def import_commit(org_id: str, file: UploadFile = File(...), source: str =
             raise HTTPException(status_code=400, detail="Give the new project a name and a key of letters and digits (max 10)")
         project = await create_project(org_id, ProjectCreate(name=name, key=key), user)
     plan = await _import_plan(org_id, user, raw, file.filename, source, _json_form(mapping) or None, project, _json_form(status_map))
+    await ensure_can_open(org_id, project["project_id"], [i for t in plan["tasks"] for i in t["assignee_ids"]], user)
     now = now_utc().isoformat()
     by_ref, created = {}, 0
     # Parents first, so subtasks can point at them; a subtask of a subtask becomes a top-level task.
@@ -2794,6 +2831,8 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
             body.parent_id = parent["parent_id"]
     if body.assignee_id and body.assignee_id not in members:
         raise HTTPException(status_code=400, detail="Assignee is not a workspace member")
+    if body.assignee_id:
+        await ensure_can_open(org_id, task["project_id"], [body.assignee_id], user)
     mentions = list({m.lower() for m in MENTION_RE.findall(body.body)})
     mentioned_users = []
     if mentions:
@@ -2816,7 +2855,7 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     await notify(org_id, task, user["user_id"], {"action": "replied" if parent else "commented", "text": body.body[:140],
                                                  "mentions": [u for u in mentioned_users if u in members]}, tuple(extra))
     if body.assignee_id and body.assignee_id != user["user_id"]:
-        await notify(org_id, {"task_id": task_id, "title": task["title"]}, user["user_id"],
+        await notify(org_id, {"task_id": task_id, "title": task["title"], "project_id": task["project_id"]}, user["user_id"],
                      {"action": "comment_assigned", "text": body.body[:140]}, (body.assignee_id,))
     doc["author_name"] = user.get("name") or user.get("email")
     doc["author_email"] = user.get("email")
@@ -3385,8 +3424,9 @@ async def _send_due_reminders():
         if is_done(t):
             continue
         action, when = days[t["due_date"]]
+        can_open = await project_people(t["org_id"], t["project_id"])
         for uid in task_assignees(t) or [t.get("created_by")]:
-            if not uid:
+            if uid not in can_open:
                 continue
             key = f"{t['task_id']}:{uid}:{action}:{today.isoformat()}"
             if await db.notifications.find_one({"reminder_key": key}, {"_id": 1}):

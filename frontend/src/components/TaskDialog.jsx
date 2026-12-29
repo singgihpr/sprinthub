@@ -5,7 +5,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { api } from "@/lib/api";
+import { toast } from "sonner";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import TaskComments from "@/components/TaskComments";
 import { statusesOf, firstStatus, assigneesOf } from "@/lib/tasks";
@@ -79,11 +80,16 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
       start_date: form.start_date || null,
       due_date: form.due_date || null,
     };
-    if (task) {
-      delete payload.repeat;
-      await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, payload);
-    } else {
-      await api.post(`/orgs/${currentOrg.org_id}/tasks`, { ...payload, template_id: templateId || null });
+    try {
+      if (task) {
+        delete payload.repeat;
+        await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, payload);
+      } else {
+        await api.post(`/orgs/${currentOrg.org_id}/tasks`, { ...payload, template_id: templateId || null });
+      }
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail)); // keep the form open
+      return;
     }
     onSaved?.();
     onOpenChange(false);

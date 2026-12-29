@@ -174,7 +174,8 @@ export const GUIDE = [
     steps: [
       "Owner, Admin, dan Manager membuat project dengan nama dan key singkat (mis. WEB).",
       "Atur status project: Planning, Active, On Hold, atau Archived.",
-      "Tambahkan anggota project. Member dan Guest hanya melihat project tempat mereka ditambahkan.",
+      "Tambahkan anggota project. Manager, Member, dan Guest hanya melihat project tempat mereka ditambahkan.",
+      "Bila Owner, Admin, atau Manager meng-assign task atau komentar ke orang di luar project, orang itu otomatis menjadi anggota project dan bisa melihat seluruh isinya. Member hanya bisa meng-assign anggota project.",
       "Atur workflow: status kustom (minimal satu status \"done\") dan field kustom per project.",
       "Import tasks (Owner, Admin, Manager), dari halaman Projects atau tombol Import di halaman Tasks: pilih sumber (Excel/CSV, Jira, ClickUp, Trello), pilih file, lalu pilih project tujuan atau \"+ New project\".",
       "Periksa pemetaan kolom dan status, lihat preview dan peringatan, lalu klik Import. Unduh laporan .csv jika ada baris yang dilewati.",
