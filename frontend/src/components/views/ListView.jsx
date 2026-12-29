@@ -3,15 +3,16 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import IconAction from "@/components/IconAction";
-import { Play, Trash, PencilSimple, CaretDown, CaretRight, FolderOpen, Eye, Lock, WarningCircle } from "@phosphor-icons/react";
+import { Play, Trash, CaretDown, CaretRight, FolderOpen, Eye, Plus, Lock, WarningCircle } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { AvatarStack } from "@/components/PeoplePicker";
-import { Tag } from "@/components/TagPicker";
+import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
+import TagPicker, { Tag } from "@/components/TagPicker";
+import { TitleCell, MenuCell, DateCell, SaveOnClose, cellButton, hoverButton } from "@/components/InlineCells";
 import QuickAdd from "@/components/QuickAdd";
 import BulkBar from "@/components/BulkBar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, unionStatuses, taskKey } from "@/lib/tasks";
+import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, statusesOf, unionStatuses, doneFirst, textOn, cap } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -19,8 +20,11 @@ const PRIO = {
   medium: "bg-slate-100 text-slate-600",
   low: "bg-slate-50 text-slate-500",
 };
+const PrioBadge = ({ value }) => <Badge variant="outline" className={`${PRIO[value]} border-0 font-normal capitalize`}>{value}</Badge>;
+const PRIO_OPTIONS = Object.keys(PRIO).map((v) => ({ value: v, label: cap(v), render: <PrioBadge value={v} /> }));
+const Dot = ({ color }) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />;
 
-export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask, saveTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
@@ -41,7 +45,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   });
   const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
   const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
-  const statuses = unionStatuses(projects);
+  const allTags = [...new Set(allTasks.flatMap((t) => t.tags || []))].sort();
+  const statuses = doneFirst(unionStatuses(projects));
   const statusByKey = Object.fromEntries(statuses.map((x) => [x.key, x]));
 
   const startTimer = async (task) => {
@@ -67,12 +72,22 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   };
 
   const renderOne = (t, showProjectCol, children, depth) => {
-    const who = assigneesOf(t);
-    const a = memberMap[who[0]];
+    const status = statusMeta(t, projectMap);
+    const statusBadge = (
+      <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-card"><Dot color={status.color} />{status.label}</Badge>
+    );
+    const people = (who) => (who.length ? (
+      <span className="flex items-center gap-2">
+        <AvatarStack ids={who} memberMap={memberMap} />
+        <span className="text-slate-700 text-xs hidden sm:inline truncate max-w-[9rem]">
+          {who.length === 1 ? (memberMap[who[0]]?.name || memberMap[who[0]]?.email) : `${who.length} people`}
+        </span>
+      </span>
+    ) : <span className="text-slate-400 text-xs">Unassigned</span>);
     const logged = t.logged_minutes || 0;
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
-        <td className={`py-3 pr-4 font-medium text-slate-900 ${depth ? "pl-12" : "pl-4"}`}>
+        <td className={`relative py-3 pr-4 font-medium text-slate-900 ${depth ? "pl-12" : "pl-4"}`}>
           {children.length > 0 ? (
             <button type="button" onClick={() => toggleParent(t.task_id)} className="mr-1.5 align-middle rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label={closedParents.has(t.task_id) ? "Show subtasks" : "Hide subtasks"} aria-expanded={!closedParents.has(t.task_id)} data-testid={`toggle-subtasks-${t.task_id}`}>
@@ -83,10 +98,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
             <Checkbox checked={picked.has(t.task_id)} onCheckedChange={(v) => toggle([t.task_id], v === true)}
               className="mr-3 align-middle" aria-label={`Select ${t.title}`} data-testid={`select-task-${t.task_id}`} />
           )}
-          {taskKey(t, projectMap) && <span className="mr-2 font-mono text-[11px] font-normal text-slate-400" data-testid={`task-key-${t.task_id}`}>{taskKey(t, projectMap)}</span>}
-          <button type="button" onClick={() => onEdit(t)} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${t.task_id}`}>
-            {t.title}
-          </button>
+          <TitleCell task={t} canEdit={canEdit} onOpen={() => onEdit(t)} onSave={(title) => saveTask(t, { title })} />
           {subtasksOf(t.task_id).length > 0 && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" title="Subtasks done">
               {subtasksOf(t.task_id).filter(isDone).length}/{subtasksOf(t.task_id).length} subtasks
@@ -106,7 +118,17 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               <WarningCircle size={13} weight="fill" aria-label="Schedule clash" />
             </span>
           )}
-          {(t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
+          {canEdit ? (
+            <SaveOnClose value={t.tags || []} onSave={(tags) => saveTask(t, { tags })}>
+              {(picker) => (
+                <TagPicker {...picker} allTags={allTags} data-testid={`row-tags-${t.task_id}`}
+                  className={`inline-flex w-auto min-h-0 gap-1.5 border-0 px-1 py-0.5 align-middle shadow-none hover:bg-slate-100 ${picker.value.length ? "ml-1" : `${hoverButton} right-1`}`}>
+                  {picker.value.length ? picker.value.map((tag) => <Tag key={tag} tag={tag} />)
+                    : <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-slate-400"><Plus size={11} />Tag</span>}
+                </TagPicker>
+              )}
+            </SaveOnClose>
+          ) : (t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
           {!t.sprint_id && t.former_sprint_name && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" data-testid={`former-sprint-tag-${t.task_id}`}>
               from {t.former_sprint_name}
@@ -119,30 +141,41 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           </td>
         )}
         <td className="px-4 py-3">
-          <Badge variant="outline" className="font-normal gap-1.5 whitespace-nowrap bg-card">
-            <span className="h-2 w-2 rounded-full" style={{ background: statusMeta(t, projectMap).color }} />
-            {statusMeta(t, projectMap).label}
-          </Badge>
+          {canEdit ? (
+            <MenuCell label={`Status: ${status.label}`} value={t.status} onSave={(v) => saveTask(t, { status: v })} data-testid={`row-status-${t.task_id}`}
+              options={statusesOf(projectMap[t.project_id]).map((s) => ({ value: s.key, label: s.label, render: <><Dot color={s.color} />{s.label}</> }))}>
+              {statusBadge}
+            </MenuCell>
+          ) : statusBadge}
         </td>
         <td className="px-4 py-3 hidden md:table-cell">
-          <Badge className={`${PRIO[t.priority]} border-0 font-normal capitalize`}>{t.priority}</Badge>
+          {canEdit ? (
+            <MenuCell label={`Priority: ${t.priority}`} value={t.priority} options={PRIO_OPTIONS} onSave={(v) => saveTask(t, { priority: v })} data-testid={`row-priority-${t.task_id}`}>
+              <PrioBadge value={t.priority} />
+            </MenuCell>
+          ) : <PrioBadge value={t.priority} />}
         </td>
         <td className="px-4 py-3">
-          {who.length ? (
-            <div className="flex items-center gap-2">
-              <AvatarStack ids={who} memberMap={memberMap} />
-              <span className="text-slate-700 text-xs hidden sm:inline truncate max-w-[9rem]">
-                {who.length === 1 ? (a?.name || a?.email) : `${who.length} people`}
-              </span>
-            </div>
-          ) : <span className="text-slate-400 text-xs">Unassigned</span>}
+          {canEdit ? (
+            <SaveOnClose value={assigneesOf(t)} onSave={(ids) => saveTask(t, { assignee_ids: ids })}>
+              {(picker) => (
+                <PeoplePicker {...picker} members={members} className={cellButton} aria-label="Assignees" data-testid={`row-assignees-${t.task_id}`}>
+                  {people(picker.value)}
+                </PeoplePicker>
+              )}
+            </SaveOnClose>
+          ) : people(assigneesOf(t))}
         </td>
-        <td className="px-4 py-3 text-slate-600 text-xs hidden md:table-cell">{t.due_date || "—"}</td>
-        <td className="px-4 py-3 text-slate-600 text-xs font-mono hidden lg:table-cell">{Math.floor(logged / 60)}h {logged % 60}m</td>
+        <td className="px-4 py-3 text-slate-600 text-xs hidden md:table-cell">
+          {canEdit ? (
+            <DateCell label={`Due date: ${t.due_date || "none"}`} value={t.due_date} onSave={(v) => saveTask(t, { due_date: v })} data-testid={`row-due-${t.task_id}`} />
+          ) : t.due_date || "—"}
+        </td>
+        <td className="px-4 py-3 text-slate-600 text-xs font-mono whitespace-nowrap hidden lg:table-cell">{Math.floor(logged / 60)}h {logged % 60}m</td>
         <td className="px-2 sm:px-4 py-3 sticky right-0 bg-card group-hover:bg-slate-50">
           <div className="flex items-center justify-end gap-1">
             {canEdit && <IconAction label="Start timer" className="hover:bg-orange-50 hover:text-orange-600" onClick={() => startTimer(t)} data-testid={`start-timer-${t.task_id}`}><Play size={14} weight="fill" /></IconAction>}
-            <IconAction label={canEdit ? "Edit task" : "View task"} onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}>{canEdit ? <PencilSimple size={14} /> : <Eye size={14} />}</IconAction>
+            <IconAction label="Open task" onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}><Eye size={14} /></IconAction>
             {canEdit && <IconAction label="Delete task" className="hover:bg-red-50 hover:text-red-600" onClick={() => del(t)} data-testid={`delete-task-${t.task_id}`}><Trash size={14} /></IconAction>}
           </div>
         </td>
@@ -150,7 +183,9 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
     );
   };
 
-  const TaskTable = ({ rows, showProjectCol = true, groupId = "all", projectId }) => {
+  // Called as a function, not rendered as <TaskTable>: a component made here would be a new one on
+  // each render, and remounting the rows closes open menus and drops text being typed.
+  const renderTable = ({ rows, showProjectCol = true, groupId = "all", projectId }) => {
     const colCount = showProjectCol ? 8 : 7;
     const shownIds = new Set(rows.map((t) => t.task_id));
     const top = rows.filter((t) => !(t.parent_id && shownIds.has(t.parent_id)));
@@ -162,7 +197,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
       <table className="w-full text-sm">
         <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
           <tr>
-            <th className="text-left px-4 py-3 font-medium">Task</th>
+            <th className="w-full text-left px-4 py-3 font-medium">Task</th>
             {showProjectCol && <th className="text-left px-4 py-3 font-medium hidden lg:table-cell">Project</th>}
             <th className="text-left px-4 py-3 font-medium">Status</th>
             <th className="text-left px-4 py-3 font-medium hidden md:table-cell">Priority</th>
@@ -173,10 +208,12 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           </tr>
         </thead>
         <tbody>
-          {sections.map((st) => (
+          {sections.map((st) => {
+            const color = statusByKey[st]?.color || "#94A3B8";
+            return (
             <React.Fragment key={st || "rows"}>
               {st && (
-                <tr className="border-t border-slate-200 bg-slate-50/80" data-testid={`status-section-${st}`}>
+                <tr className="border-t border-slate-200" style={{ background: `${color}26` }} data-testid={`status-section-${st}`}>
                   <td colSpan={colCount} className="px-4 py-2">
                     {canEdit && (() => {
                       const ids = top.filter((t) => t.status === st).map((t) => t.task_id);
@@ -184,11 +221,10 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
                       return <Checkbox checked={all ? true : ids.some((id) => picked.has(id)) ? "indeterminate" : false}
                         onCheckedChange={() => toggle(ids, !all)} className="mr-3 align-middle" aria-label="Select all in this status" data-testid={`select-section-${st}`} />;
                     })()}
-                    <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-700">
-                      <span className="h-2 w-2 rounded-full" style={{ background: statusByKey[st]?.color || "#94A3B8" }} />
+                    <span className="inline-flex items-center rounded px-2 py-0.5 align-middle text-xs font-semibold uppercase tracking-wider" style={{ background: color, color: textOn(color) }}>
                       {statusByKey[st]?.label || st}
                     </span>
-                    <span className="ml-2 text-xs text-slate-400">{top.filter((t) => t.status === st).length}</span>
+                    <span className="ml-2 align-middle text-xs text-slate-600">{top.filter((t) => t.status === st).length}</span>
                   </td>
                 </tr>
               )}
@@ -202,7 +238,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
                 </tr>
               )}
             </React.Fragment>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     );
@@ -214,7 +251,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         {tasks.length === 0 ? (
           <div className="text-center py-12 text-slate-500">No tasks. Create one to get started.</div>
         ) : (
-          <TaskTable rows={tasks} />
+          renderTable({ rows: tasks })
         )}
         {selected.length > 0 && <BulkBar tasks={selected} projects={projects} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
       </div>
@@ -268,7 +305,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="border-t border-slate-100 overflow-x-auto">
-                  <TaskTable rows={rows} showProjectCol={!project} groupId={id} projectId={project && id !== "__none__" ? id : undefined} />
+                  {renderTable({ rows, showProjectCol: !project, groupId: id, projectId: project && id !== "__none__" ? id : undefined })}
                 </div>
               </CollapsibleContent>
             </div>

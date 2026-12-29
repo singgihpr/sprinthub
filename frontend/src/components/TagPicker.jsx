@@ -10,7 +10,7 @@ export function Tag({ tag, className }) {
 }
 
 // Choose tags used elsewhere in the workspace, or type a new one (unless creatable is false, as in a filter).
-export default function TagPicker({ value = [], onChange, allTags = [], disabled, creatable = true, placeholder = "Add tags", className, "data-testid": testId = "detail-tags" }) {
+export default function TagPicker({ value = [], onChange, allTags = [], disabled, creatable = true, placeholder = "Add tags", className, onOpenChange, children, "data-testid": testId = "detail-tags" }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase().replace(/^#/, "");
@@ -18,10 +18,10 @@ export default function TagPicker({ value = [], onChange, allTags = [], disabled
   const toggle = (tag) => onChange(value.includes(tag) ? value.filter((x) => x !== tag) : [...value, tag]);
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); setQuery(""); }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); setQuery(""); onOpenChange?.(o); }}>
       <PopoverTrigger asChild disabled={disabled}>
         <button type="button" className={cn("flex min-h-9 w-full flex-wrap items-center gap-1 rounded-md border border-input px-3 py-1.5 text-sm text-left shadow-sm disabled:cursor-not-allowed disabled:opacity-50", className)} data-testid={testId}>
-          {value.length ? value.map((t) => <Tag key={t} tag={t} />) : <span className="text-muted-foreground flex items-center gap-1.5">{creatable ? <Plus className="h-3.5 w-3.5" /> : <Hash className="h-3.5 w-3.5" />}{placeholder}</span>}
+          {children || (value.length ? value.map((t) => <Tag key={t} tag={t} />) : <span className="text-muted-foreground flex items-center gap-1.5">{creatable ? <Plus className="h-3.5 w-3.5" /> : <Hash className="h-3.5 w-3.5" />}{placeholder}</span>)}
         </button>
       </PopoverTrigger>
       <PopoverContent className="p-0 w-64" align="start">

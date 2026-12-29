@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
+import { statusesOf } from "@/lib/tasks";
 
 // Tasks, projects, members and sprints of the current workspace, reloaded on "data-changed".
 export default function useTaskData() {
@@ -22,5 +24,28 @@ export default function useTaskData() {
     return () => window.removeEventListener("data-changed", load);
   }, [load]);
 
-  return { ...data, load };
+  // Change fields of one task: shown at once, then sent after earlier saves so they arrive in
+  // order. The reload after the last save also undoes a change the server refused.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const queue = useRef(Promise.resolve());
+  const pending = useRef(0);
+  const saveTask = (task, fields) => {
+    setData((d) => {
+      const project = d.projects.find((p) => p.project_id === task.project_id);
+      const status = fields.status && statusesOf(project).find((s) => s.key === fields.status);
+      const shown = status ? { ...fields, status_category: status.category } : fields;
+      return { ...d, tasks: d.tasks.map((t) => (t.task_id === task.task_id ? { ...t, ...shown } : t)) };
+    });
+    pending.current += 1;
+    queue.current = queue.current
+      .then(() => api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, fields))
+      .catch((e) => toast.error(formatApiErrorDetail(e.response?.data?.detail)))
+      .then(() => {
+        pending.current -= 1;
+        if (pending.current === 0) latestLoad.current().catch(() => {});
+      });
+  };
+
+  return { ...data, load, saveTask };
 }

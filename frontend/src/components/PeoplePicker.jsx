@@ -28,25 +28,25 @@ export function AvatarStack({ ids, memberMap, max = 3, size = "h-6 w-6" }) {
   );
 }
 
-// Pick any number of workspace members. Shows avatars and names of the chosen ones.
-export default function PeoplePicker({ value = [], onChange, members, placeholder = "Nobody", disabled, ...props }) {
+// Pick any number of workspace members. Shows avatars and names of the chosen ones, or children if given.
+export default function PeoplePicker({ value = [], onChange, members, placeholder = "Nobody", disabled, onOpenChange, children, ...props }) {
   const [open, setOpen] = useState(false);
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   const names = value.map((id) => memberMap[id]?.name || memberMap[id]?.email).filter(Boolean);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); onOpenChange?.(o); }}>
       <PopoverTrigger asChild disabled={disabled}>
         <button type="button" className="flex min-h-9 w-full items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm text-left shadow-sm disabled:cursor-not-allowed disabled:opacity-50" {...props}>
-          {value.length > 0 ? (
+          {children || (value.length > 0 ? (
             <>
               <AvatarStack ids={value} memberMap={memberMap} />
               <span className="truncate">{names.join(", ")}</span>
             </>
           ) : (
             <span className="text-muted-foreground flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" />{placeholder}</span>
-          )}
+          ))}
         </button>
       </PopoverTrigger>
       <PopoverContent className="p-0 w-72" align="start">

@@ -6,7 +6,7 @@ import { useOrg } from "@/context/OrgContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { statusesOf, CATEGORY_LABEL } from "@/lib/tasks";
+import { statusesOf, CATEGORY_LABEL, STATUS_COLORS } from "@/lib/tasks";
 
 const CATEGORIES = ["todo", "active", "done"].map((c) => ({ value: c, label: CATEGORY_LABEL[c] }));
 const FIELD_TYPES = [
@@ -39,7 +39,9 @@ export default function ProjectWorkflow({ project, onSaved }) {
 
   const setStatus = (i, patch) => setStatuses(statuses.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const setField = (i, patch) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
-  const addStatus = () => setStatuses([...statuses, { key: "", label: "", color: "#6366F1", category: "active", isNew: true }]);
+  // A new status starts with a color the project does not use yet.
+  const freeColor = () => STATUS_COLORS.find((c) => !statuses.some((s) => s.color?.toUpperCase() === c)) || STATUS_COLORS[0];
+  const addStatus = () => setStatuses([...statuses, { key: "", label: "", color: freeColor(), category: "active", isNew: true }]);
   const addField = () => setFields([...fields, { id: "", name: "", type: "text", optionsText: "", isNew: true }]);
 
   const save = async () => {

@@ -2,6 +2,17 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.23", date: "2026-12-29", title: "Edit task langsung di List",
+    items: [
+      ["new", "Status, priority, assignee, due date, dan tag bisa diubah langsung di baris task pada tampilan List: klik nilainya, lalu pilih yang baru. Tidak perlu membuka detail task."],
+      ["new", "Ganti judul di tempat: arahkan kursor ke baris, klik ikon pensil di samping judul, ketik, lalu Enter. Esc untuk batal."],
+      ["improved", "Perubahan di baris langsung terlihat tanpa menunggu daftar dimuat ulang. Klik judul tetap membuka detail task."],
+      ["improved", "Ikon pensil di kolom Actions diganti ikon mata \"Open task\"."],
+      ["improved", "List: section Done tampil paling atas, dan judul setiap section memakai warna statusnya. Status baru di Workflow otomatis mendapat warna yang belum dipakai."],
+      ["improved", "Nomor task (misalnya WEB-12) tidak lagi tampil di baris List agar judul lebih lega. Nomor tetap ada di panel task, kartu Board, dan pencarian."],
+    ],
+  },
+  {
     version: "1.22", date: "2026-12-22", title: "Kelola member dan reset password",
     items: [
       ["new", "Members: menu ⋯ di setiap baris (Owner/Admin) berisi \"Remove from workspace\". Orang itu keluar dari semua project workspace ini, dilepas dari task-nya, dan timer yang berjalan disimpan. Riwayat waktu, komentar, dan aktivitas tetap ada."],

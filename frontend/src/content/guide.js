@@ -58,7 +58,7 @@ export const GUIDE = [
     id: "tasks-views", title: "Tasks: tampilan", path: "/tasks",
     intro: "Menu Tasks menampilkan task dalam lima tampilan.",
     steps: [
-      "List: tabel task per status. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
+      "List: tabel task per status, dengan warna tiap status dan section Done paling atas. Pilih \"Group by project\" atau \"Group by tag\" untuk mengelompokkan. Subtask tampil menjorok di bawah parent-nya; klik ▾/▸ untuk melipat atau membukanya.",
       "Board: kolom per status. Geser kartu ke kolom lain untuk mengubah status. Klik label \"x/y subtasks\" di kartu untuk melihat subtask-nya.",
       "Gantt: garis waktu dari start date sampai due date, dengan panah dependency. Panah merah berarti task mulai sebelum task yang ditunggunya jatuh tempo.",
       "Calendar: task pada due date-nya. Geser task ke hari lain untuk mengubah due date; start date ikut bergeser.",
@@ -88,6 +88,8 @@ export const GUIDE = [
       "\"New task\" atau tombol C membuka form lengkap: judul, deskripsi, project, sprint, beberapa assignee, priority, tanggal, tag, dan pengulangan.",
       "Quick add: klik \"+ Add task\" di bawah section List atau kolom Board, ketik judul, tekan Enter. Ulangi untuk task berikutnya; Esc untuk berhenti.",
       "Task dari quick add mengikuti status section tersebut serta filter project, assignee, sprint, dan tag yang aktif.",
+      "Edit di baris: di List, klik Status, Priority, Assignee, Due, atau tag pada baris task untuk mengubahnya langsung. Pilihan assignee dan tag tersimpan saat menunya ditutup.",
+      "Ganti judul di List: arahkan kursor ke baris, klik ikon pensil (Rename) di samping judul, ketik judul baru, lalu Enter. Esc untuk batal. Klik judulnya untuk membuka detail task.",
       "Edit massal: di List, centang task (atau centang section untuk memilih semua di status itu). Bar di bawah layar muncul.",
       "Dari bar itu, ubah Status, Priority, Sprint, tambah atau hapus assignee, set due date, atau Delete.",
     ],
@@ -152,7 +154,7 @@ export const GUIDE = [
     id: "git", title: "Nomor task dan GitHub/GitLab", roles: STAFF,
     intro: "Setiap task punya nomor unik per project, misalnya WEB-12 (key project + urutan). Nomor ini menyambungkan task dengan kode di GitHub atau GitLab.",
     steps: [
-      "Nomor task tampil di List, kartu Board, dan header panel task. Cari dengan nomornya di Ctrl+K atau kotak Search tasks.",
+      "Nomor task tampil di kartu Board dan header panel task. Cari dengan nomornya di Ctrl+K atau kotak Search tasks.",
       "Owner/Admin: buka nama workspace › Workspace settings › GitHub & GitLab, aktifkan, lalu klik \"Make a secret\" dan salin secret-nya (hanya tampil sekali).",
       "GitHub: Settings repo › Webhooks › Add webhook. Payload URL = URL GitHub dari pengaturan, content type application/json, Secret = secret tadi, event Pushes dan Pull requests.",
       "GitLab: Settings project › Webhooks. URL = URL GitLab, Secret token = secret tadi, trigger Push events dan Merge request events.",

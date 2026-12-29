@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { toast } from "sonner";
 import { Plus } from "@phosphor-icons/react";
 import { api, formatApiErrorDetail } from "@/lib/api";
@@ -16,7 +16,6 @@ export default function QuickAdd({ id, status, newTask, onCreated, className = "
   const [open, setOpen] = useState(lastUsed === id);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
-  const input = useRef(null);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -39,7 +38,6 @@ export default function QuickAdd({ id, status, newTask, onCreated, className = "
       toast.error(formatApiErrorDetail(err.response?.data?.detail));
     } finally {
       setBusy(false);
-      setTimeout(() => input.current?.focus()); // disabling the input while saving dropped focus
     }
   };
 
@@ -53,7 +51,7 @@ export default function QuickAdd({ id, status, newTask, onCreated, className = "
   }
   return (
     <form onSubmit={submit} className={className}>
-      <input ref={input} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy}
+      <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} readOnly={busy}
         onKeyDown={(e) => { if (e.key === "Escape") { setTitle(""); setOpen(false); lastUsed = null; } }}
         onBlur={() => { if (!title.trim() && !busy) { setOpen(false); if (lastUsed === id) lastUsed = null; } }}
         placeholder="Task title, then Enter" aria-label="New task title" data-testid={`quick-add-input-${id}`}

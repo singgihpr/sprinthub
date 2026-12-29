@@ -21,6 +21,14 @@ export function unionStatuses(projects) {
   for (const p of projects.length ? projects : [null]) for (const s of statusesOf(p)) if (!seen.has(s.key)) seen.set(s.key, s);
   return [...seen.values()].sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
 }
+// The List shows Done first, then the others in workflow order.
+export const doneFirst = (statuses) => [...statuses.filter((s) => s.category === "done"), ...statuses.filter((s) => s.category !== "done")];
+export const STATUS_COLORS = ["#6366F1", "#EC4899", "#14B8A6", "#F97316", "#8B5CF6", "#06B6D4", "#84CC16", "#EF4444", "#EAB308", "#94A3B8", "#3B82F6", "#F59E0B", "#10B981"];
+// Dark or white text, whichever reads better on this #rrggbb background.
+export const textOn = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? "#0F172A" : "#FFFFFF";
+};
 // Label and color of a task's status, from its project.
 export const statusMeta = (t, projectMap = {}) =>
   statusesOf(projectMap[t.project_id]).find((s) => s.key === t.status) || BUILTIN[t.status] || { key: t.status, label: t.status, color: "#94A3B8", category: categoryOf(t) };

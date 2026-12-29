@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack, UploadSimple } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, unionStatuses, taskKey } from "@/lib/tasks";
+import { assigneesOf, unionStatuses, doneFirst, taskKey } from "@/lib/tasks";
 import { api } from "@/lib/api";
 import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
@@ -41,7 +41,7 @@ export default function Tasks() {
   const canEdit = currentOrg?.role !== "guest";
   const canImport = ["owner", "admin", "manager"].includes(currentOrg?.role);
   const [importOpen, setImportOpen] = useState(false);
-  const { tasks, projects, members, sprints, load } = useTaskData();
+  const { tasks, projects, members, sprints, load, saveTask } = useTaskData();
   const [tagFilter, setTagFilter] = useState([]);
   const [tagMode, setTagMode] = useState("any"); // task has any / all of the chosen tags
   const [query, setQuery] = useState("");
@@ -105,7 +105,7 @@ export default function Tasks() {
   });
   // Previous/next in the detail panel follow the status grouping used by List and Board.
   const statusList = unionStatuses(projectFilter === "all" ? projects : projects.filter((p) => p.project_id === projectFilter));
-  const statusOrder = statusList.map((s) => s.key);
+  const statusOrder = (view === "list" ? doneFirst(statusList) : statusList).map((s) => s.key);
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
   const allTags = [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
 
@@ -121,7 +121,7 @@ export default function Tasks() {
     return { project, assignee_ids: who, sprint_id: sprint?.sprint_id || null, tags: tagFilter };
   };
   const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load, newTask: canEdit ? newTask : null };
-  const listProps = { ...props, groupBy, statusFilter, tagFilter };
+  const listProps = { ...props, groupBy, statusFilter, tagFilter, saveTask };
   const viewState = { view, groupBy, projectFilter, statusFilter, sprintFilter, assignee, tagFilter, tagMode, query };
   const applyView = (st) => {
     setView(st.view || "list"); setGroupBy(st.groupBy || "none");
