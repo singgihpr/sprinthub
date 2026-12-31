@@ -12,7 +12,7 @@ Files that make this work: `docker-compose.yml`, `backend/Dockerfile`, `backend/
 
 Because nginx proxies `/api/`, the frontend is built with `REACT_APP_BACKEND_URL=""` → the browser calls same-origin `/api/...`. No CORS, no second public port, no baked-in hostname.
 
-Running locally on an Intel Mac stuck on macOS 13 Ventura? See [Running locally on an older Intel Mac](#running-locally-on-an-older-intel-mac-macos-13-ventura-with-colima).
+Developing on a Mac? See [Local development on a Mac with OrbStack](#local-development-on-a-mac-with-orbstack). Running locally on an Intel Mac stuck on macOS 13 Ventura? See [Running locally on an older Intel Mac](#running-locally-on-an-older-intel-mac-macos-13-ventura-with-colima).
 
 ## 1. VM prerequisites
 
@@ -275,6 +275,26 @@ Then `git checkout main` on the server before the next `./deploy.sh`.
 ## Notes on the backend image
 
 `backend/Dockerfile` installs an explicit dependency list rather than `requirements.txt`. That file pins `emergentintegrations==0.2.0`, a private Emergent.sh SDK that is not on PyPI (404) and is not imported by `server.py`, so `pip install -r requirements.txt` fails outright. It also omits `httpx` and `Pillow`, both of which `server.py` imports, and carries unused heavy packages (pandas, numpy, boto3, jq, typer, plus pytest/black/flake8/mypy). If `requirements.txt` is ever fixed, switch the Dockerfile back to `pip install --no-cache-dir -r requirements.txt`.
+
+## Local development on a Mac with OrbStack
+
+[OrbStack](https://orbstack.dev) provides `docker` and `docker compose`. Open it once to finish its setup, then open a new terminal.
+
+Create `.env` as in section 4 with `APP_BASE_URL=http://localhost:3000` and your own `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Leave the `SMTP_*`, `OIDC_*` and `EMERGENT_EMAIL_KEY` values empty, so that development never sends real email. Then, from the repo root:
+
+```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml   # for this terminal
+docker compose up -d            # first start: npm ci takes a minute or more
+docker compose logs -f web      # ready at "webpack compiled"
+docker compose stop             # stop, keep data
+docker compose down -v          # reset: deletes the local database and uploads
+```
+
+- App: http://localhost:3000 (the dev server passes `/api` to the backend). API docs: http://localhost:8000/docs.
+- Edits in `frontend/src` and `backend/server.py` reload on their own.
+- To check the production build on http://localhost:8030, run `docker compose -f docker-compose.yml up -d --build`. It replaces the development containers and uses the same local data.
+
+Never set `COMPOSE_FILE` on the server: production uses `docker-compose.yml` alone.
 
 ## Running locally on an older Intel Mac (macOS 13 Ventura) with Colima
 

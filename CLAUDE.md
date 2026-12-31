@@ -11,3 +11,7 @@ Every `feat` or `fix` change updates, in the same commit:
 `deploy.sh` refuses to deploy `feat`/`fix` commits made after the last change to `releases.js` (override: `SKIP_RELEASE_CHECK=1`).
 
 Language: release notes, guide and test scenarios are in Bahasa Indonesia, with menu and button names as the UI shows them. Code, comments, commit messages and other docs are in English. Facts in the guide (roles, limits, times) must match the code.
+
+## Commit means push and deploy
+
+When the user asks for a commit: test locally (see "Local development on a Mac with OrbStack" in `DEPLOYMENT.md`), complete the release checklist above, commit, push to `main`, then run `./deploy.sh`. Afterwards check production; for `feat` and `fix`, check that the Help page shows the new version. If the deploy fails, report it and use the rollback steps in `DEPLOYMENT.md`.
