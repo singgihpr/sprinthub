@@ -255,6 +255,8 @@ MODULES = [
     ("TIME", "Time Tracking & Timesheet", [
         ("Timer", "Mulai dan hentikan timer", MEM, "-", "1. ▶ di task\n2. Tunggu 1 menit\n3. ■ di header", "-", "Waktu tercatat di task dan Time", H, POS),
         ("Timer", "Pindah timer menyimpan waktu", MEM, "Timer task A berjalan", "1. ▶ di task B", "-", "Waktu task A tersimpan; toast menyebut task sebelumnya; timer B berjalan", H, POS),
+        ("Timer", "Timer memindahkan task To Do ke In Progress", MEM, "Task milik sendiri berstatus To Do", "1. Klik ▶ di task\n2. Lihat status task\n3. Buka Team Activity sebagai Manager", "-", "Status menjadi In Progress (status aktif pertama project); tercatat di Activity; task tampil di In progress pada Team Activity", H, POS),
+        ("Timer", "Timer tidak mengubah task Done", MEM, "Task berstatus Done", "1. Klik ▶ di task", "-", "Timer berjalan; status tetap Done", M, NEG),
         ("Timer", "Klik start berkali-kali", MEM, "Tidak ada timer berjalan", "1. Klik ▶ di List beberapa kali dengan cepat\n2. ■ di header\n3. Muat ulang halaman", "-", "Toast \"Timer started\" tampil; hanya satu timer berjalan; setelah ■ tidak ada timer tersisa di header dan Team Activity", H, NEG),
         ("Timer", "Waktu manual mundur", MEM, "-", "1. Panel task > tambah waktu\n2. Isi \"1h 30m\" tanggal kemarin", "1h 30m", "Entri 90 menit di tanggal kemarin", H, POS),
         ("Timer", "Format durasi salah", MEM, "-", "1. Isi durasi \"abc\"", "abc", "Ditolak dengan pesan", M, NEG),

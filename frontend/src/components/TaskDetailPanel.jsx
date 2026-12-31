@@ -172,7 +172,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
     const { data } = await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: t.task_id });
     window.dispatchEvent(new Event("timer-changed"));
     toast.success(timerSwitchedMessage(data));
-    if (data.stopped) onChanged?.();
+    onChanged?.(); // the task may have moved to In Progress
   };
   const copyLink = async () => {
     const url = `${window.location.origin}/tasks/${t.task_id}`;

@@ -48,3 +48,19 @@ def test_team_activity_today_follows_local_date(monkeypatch):
         ann = next(m for m in data["members"] if m["user_id"] == "ann")
         assert ann["logged_today_minutes"] == 7
     run(monkeypatch, scenario)
+
+
+def test_start_moves_a_todo_task_to_active(monkeypatch):
+    async def scenario(db, call):
+        async def start(**task):
+            await db.tasks.update_one({"task_id": "t"}, {"$set": task})
+            await asyncio.gather(*[call("ann", "POST", f"/orgs/{ORG}/timer/start", json={"task_id": "t"}) for _ in range(3)])
+            return (await db.tasks.find_one({"task_id": "t"}))["status"]
+        await add_task(db, "t")
+        assert await start(status="new", status_category="todo") == "new"  # project A has no active status
+        # The timer is still running here: starting it again also moves the task.
+        assert await start(project_id="B", status="todo") == "in_progress"
+        assert await db.task_activity.count_documents({"action": "updated", "field": "status"}) == 1
+        assert await start(status="review", status_category="active") == "review"
+        assert await start(status="done", status_category="done") == "done"
+    run(monkeypatch, scenario)

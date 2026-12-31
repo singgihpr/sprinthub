@@ -2053,6 +2053,19 @@ async def get_timer(org_id: str, user: dict = Depends(get_current_user)):
     t = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0})
     return t or {}
 
+async def _begin_task(org_id: str, task: dict, user_id: str):
+    """Working on a task that is not started moves it to its project's first active status."""
+    if status_category(task) != "todo":
+        return
+    st = pick_status(await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0}), None, "active")
+    if st["category"] != "active":  # the project has no active status
+        return
+    changes = {"status": st["key"], "status_category": st["category"], "updated_at": now_utc().isoformat(), "completed_at": None}
+    # Matching the old status keeps simultaneous starts from logging the change twice.
+    r = await db.tasks.update_one({"task_id": task["task_id"], "org_id": org_id, "status": task.get("status")}, {"$set": changes})
+    if r.modified_count:
+        await log_activity(org_id, {**task, **changes}, user_id, "updated", field="status", old=task.get("status"), new=st["key"])
+
 @api.post("/orgs/{org_id}/timer/start")
 async def start_timer(org_id: str, request: Request, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
@@ -2060,7 +2073,8 @@ async def start_timer(org_id: str, request: Request, user: dict = Depends(get_cu
     task_id = body.get("task_id")
     if not task_id:
         raise HTTPException(status_code=400, detail="task_id required")
-    await require_task_access(org_id, task_id, user)
+    task = await require_task_access(org_id, task_id, user)
+    await _begin_task(org_id, task, user["user_id"])
     running = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0})
     if running and running["task_id"] == task_id:
         return {**running, "stopped": None}  # already timing this task

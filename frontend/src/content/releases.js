@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.29", date: "2026-12-31", title: "Timer otomatis memindahkan task ke In Progress",
+    items: [
+      ["fixed", "Memulai timer di task yang belum dimulai (To Do) kini otomatis memindahkannya ke In Progress, atau status aktif pertama di project itu. Task yang sudah aktif atau Done tidak berubah."],
+    ],
+  },
+  {
     version: "1.28", date: "2026-12-31", title: "Perbaikan timer dan Team Activity",
     items: [
       ["fixed", "Klik ▶ berkali-kali dengan cepat tidak lagi menjalankan beberapa timer sekaligus. Sebelumnya, sisa timer itu tetap tampil di Team Activity walau sudah dihentikan."],

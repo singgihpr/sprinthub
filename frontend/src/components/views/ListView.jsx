@@ -170,7 +170,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
     const { data } = await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
     window.dispatchEvent(new Event("timer-changed"));
     toast.success(timerSwitchedMessage(data));
-    if (data.stopped) reload();
+    reload(); // the task may have moved to In Progress
   };
   const del = async (task) => {
     if (!window.confirm("Delete this task?")) return;
