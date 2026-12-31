@@ -129,6 +129,7 @@ export const GUIDE = [
     intro: "Catat waktu kerja per task dan lihat rekapnya.",
     steps: [
       "Klik ▶ pada task (di List atau panel) untuk memulai timer. Timer berjalan terlihat di header. Task yang masih To Do otomatis pindah ke In Progress (status aktif pertama project); task yang sudah Done tidak berubah.",
+      "Pindah cepat: klik timer (atau \"No active timer\") di header, lalu pilih task. Daftarnya berisi task berstatus aktif yang di-assign ke Anda. Hanya satu timer yang berjalan per orang; waktu task sebelumnya otomatis tersimpan.",
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",
       "Edit atau hapus catatan waktu milik Anda dari panel task.",

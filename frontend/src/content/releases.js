@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.32", date: "2026-12-31", title: "Pindah timer cepat dari header",
+    items: [
+      ["new", "Klik timer di header untuk melihat task In Progress milik Anda, lalu pilih satu untuk memindahkan timernya. Waktu task sebelumnya otomatis tersimpan. Bila belum ada timer, klik \"No active timer\" untuk memulai."],
+    ],
+  },
+  {
     version: "1.31", date: "2026-12-31", title: "Workload capacity menghitung sisa beban minggu ini",
     items: [
       ["improved", "Team Activity: Workload capacity kini menghitung sisa beban minggu ini, yaitu Estimate dikurangi waktu tercatat. Yang dihitung hanya task yang sedang aktif, jatuh tempo sampai hari Minggu, atau sudah lewat due date."],
