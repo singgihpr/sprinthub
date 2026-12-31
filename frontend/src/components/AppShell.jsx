@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
-  House, ListChecks, FolderOpen, Users, ChartBar, Trophy, CaretUpDown, Plus,
+  House, ListChecks, FolderOpen, Users, UsersThree, ChartBar, Trophy, CaretUpDown, Plus,
   SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle, BookOpen,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -52,6 +52,7 @@ const NAV = [
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "admin", "manager", "member"] },
   { to: "/analytics", label: "Analytics", icon: ChartBar, roles: ["owner", "admin", "manager", "member"] },
   { to: "/leaderboard", label: "Leaderboard", icon: Trophy, roles: ["owner", "admin", "manager", "member"] },
+  { to: "/all-users", label: "All Users", icon: UsersThree, superadmin: true },
   { to: "/help", label: "Help", icon: Question },
 ];
 
@@ -149,7 +150,7 @@ export default function AppShell() {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV.filter((it) => !it.roles || it.roles.includes(currentOrg?.role)).map((it) => (
+          {NAV.filter((it) => !it.superadmin || user?.is_superadmin).filter((it) => !it.roles || it.roles.includes(currentOrg?.role)).map((it) => (
             <NavLink
               key={it.to} to={it.to}
               onClick={() => setNavOpen(false)}

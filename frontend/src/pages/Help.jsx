@@ -5,6 +5,7 @@ import { ArrowRight, DownloadSimple, MagnifyingGlass } from "@phosphor-icons/rea
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { useOrg } from "@/context/OrgContext";
+import { useAuth } from "@/context/AuthContext";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { SHORTCUTS } from "@/components/AppShell";
@@ -21,6 +22,7 @@ const TYPE = {
 export default function Help() {
   const { currentOrg } = useOrg();
   const role = currentOrg?.role;
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "releases" ? "releases" : "guide";
   const [query, setQuery] = useState("");
@@ -50,9 +52,9 @@ export default function Help() {
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return GUIDE.filter((s) => !s.roles || s.roles.includes(role)).filter((s) => !q
+    return GUIDE.filter((s) => (!s.roles || s.roles.includes(role)) && (!s.superadmin || user?.is_superadmin)).filter((s) => !q
       || [s.title, s.intro, ...s.steps, ...(s.tips || [])].join(" ").toLowerCase().includes(q));
-  }, [role, query]);
+  }, [role, query, user]);
 
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-6xl">

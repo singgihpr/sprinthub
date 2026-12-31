@@ -7,7 +7,7 @@ import { AvatarStack } from "@/components/PeoplePicker";
 import { Tag } from "@/components/TagPicker";
 import { toast } from "sonner";
 import QuickAdd from "@/components/QuickAdd";
-import { assigneesOf, statusesOf, unionStatuses, taskKey, isDone, statusMeta, initials } from "@/lib/tasks";
+import { assigneesOf, extraProjectsOf, projectMapOf, statusesOf, unionStatuses, taskKey, isDone, statusMeta, initials } from "@/lib/tasks";
 const PRIO = {
   urgent: "border-l-red-500",
   high: "border-l-orange-500",
@@ -18,7 +18,7 @@ const PRIO = {
 export default function BoardView({ tasks, allTasks = tasks, projects, members, onEdit, reload, newTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, allTasks);
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   // A subtask whose parent is on the board shows inside the parent's card, not as a card of its own.
   const onBoard = new Set(tasks.map((t) => t.task_id));
@@ -32,7 +32,7 @@ export default function BoardView({ tasks, allTasks = tasks, projects, members, 
   });
 
   // One column per status of the projects shown.
-  const shown = projects.filter((p) => tasks.some((t) => t.project_id === p.project_id));
+  const shown = Object.values(projectMap).filter((p) => tasks.some((t) => t.project_id === p.project_id));
   const columns = unionStatuses(shown.length ? shown : projects);
 
   const move = async (task, status) => {
@@ -79,7 +79,12 @@ export default function BoardView({ tasks, allTasks = tasks, projects, members, 
                     className={`bg-card rounded-lg border border-slate-200 p-3 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-transform border-l-4 ${PRIO[t.priority]}`}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{taskKey(t, projectMap) || projectMap[t.project_id]?.key || "—"}</span>
+                      <span className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{taskKey(t, projectMap) || projectMap[t.project_id]?.key || "—"}</span>
+                        {extraProjectsOf(t).filter((id) => projectMap[id]).map((id) => (
+                          <span key={id} title={`Also in ${projectMap[id].name}`} className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">+{projectMap[id].key}</span>
+                        ))}
+                      </span>
                       <Badge variant="secondary" className="text-[10px] capitalize">{t.type}</Badge>
                     </div>
                     <div className="text-sm font-medium text-slate-900 leading-snug">{t.title}</div>

@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Combobox } from "@/components/ui/combobox";
 import { Plus, MagnifyingGlass, ListBullets, Kanban, ChartBar, CalendarBlank, Users, User, FolderOpen, CircleDashed, Rocket, Stack, UploadSimple } from "@phosphor-icons/react";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, unionStatuses, listOrder, taskKey } from "@/lib/tasks";
+import { assigneesOf, inProject, projectMapOf, unionStatuses, listOrder, taskKey } from "@/lib/tasks";
 import { api } from "@/lib/api";
 import SavedViews from "@/components/SavedViews";
 import TaskDialog from "@/components/TaskDialog";
@@ -89,10 +89,10 @@ export default function Tasks() {
   }, [searchParams, currentOrg]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem("task_group_by", groupBy); }, [groupBy]);
 
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, tasks);
   const filtered = tasks.filter((t) => {
     if (query && !t.title.toLowerCase().includes(query.toLowerCase()) && taskKey(t, projectMap).toLowerCase() !== query.trim().toLowerCase()) return false;
-    if (projectFilter !== "all" && t.project_id !== projectFilter) return false;
+    if (projectFilter !== "all" && !inProject(t, projectFilter)) return false;
     if (statusFilter !== "all" && t.status !== statusFilter) return false;
     if (sprintFilter === "backlog" && t.sprint_id) return false;
     if (sprintFilter !== "all" && sprintFilter !== "backlog" && t.sprint_id !== sprintFilter) return false;
@@ -104,7 +104,8 @@ export default function Tasks() {
     return who.includes(assignee);
   });
   // Previous/next in the detail panel follow the status grouping used by List and Board.
-  const statusList = unionStatuses(projectFilter === "all" ? projects : projects.filter((p) => p.project_id === projectFilter));
+  const statusList = unionStatuses(Object.values(projectMap).filter((p) => projectFilter === "all" || p.project_id === projectFilter
+    || tasks.some((t) => t.project_id === p.project_id && inProject(t, projectFilter))));
   const statusOrder = (view === "list" ? listOrder(statusList) : statusList).map((s) => s.key);
   const navList = [...filtered].sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
   const allTags = [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
@@ -121,7 +122,7 @@ export default function Tasks() {
     return { project, assignee_ids: who, sprint_id: sprint?.sprint_id || null, tags: tagFilter };
   };
   const props = { tasks: filtered, allTasks: tasks, projects, members, sprints, onEdit: openDetail, reload: load, newTask: canEdit ? newTask : null };
-  const listProps = { ...props, groupBy, statusFilter, tagFilter, saveTask };
+  const listProps = { ...props, groupBy, projectFilter, statusFilter, tagFilter, saveTask };
   const viewState = { view, groupBy, projectFilter, statusFilter, sprintFilter, assignee, tagFilter, tagMode, query };
   const applyView = (st) => {
     setView(st.view || "list"); setGroupBy(st.groupBy || "none");

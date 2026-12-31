@@ -2,6 +2,25 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.28", date: "2026-12-31", title: "Perbaikan timer dan Team Activity",
+    items: [
+      ["fixed", "Klik ▶ berkali-kali dengan cepat tidak lagi menjalankan beberapa timer sekaligus. Sebelumnya, sisa timer itu tetap tampil di Team Activity walau sudah dihentikan."],
+      ["fixed", "Team Activity: durasi timer yang berjalan tidak lagi bertambah lebih cepat dari waktu sebenarnya."],
+      ["fixed", "Team Activity: angka Today dan Week mengikuti tanggal WIB, termasuk antara pukul 00.00 dan 07.00."],
+      ["improved", "Klik ▶ di List selalu menampilkan pesan \"Timer started\", supaya timer yang tidak sengaja dimulai langsung ketahuan."],
+    ],
+  },
+  {
+    version: "1.27", date: "2026-12-30", title: "Satu task di beberapa project, dan halaman All Users",
+    items: [
+      ["new", "Satu task bisa masuk beberapa project. Pilih project tambahan di \"Also in\" pada panel task, atau \"Also in projects\" saat membuat task. Project utama tetap menentukan status, custom field, sprint, dan nomor task."],
+      ["new", "Task tampil di filter, grup, dan laporan setiap project-nya. Anggota salah satu project bisa membuka dan mengubahnya sesuai role."],
+      ["new", "Superadmin punya menu All Users: melihat semua akun yang terdaftar (termasuk yang baru login dengan Google), memasukkannya ke workspace, serta menonaktifkan atau mengaktifkan akun."],
+      ["improved", "Tag di baris List kini hanya ditampilkan. Ubah tag lewat panel detail task."],
+      ["improved", "Menghapus project tidak lagi menghapus task yang juga ada di project lain; task itu pindah ke project tersebut."],
+    ],
+  },
+  {
     version: "1.26", date: "2026-12-29", title: "Pilih project dan atribut lain langsung di List",
     items: [
       ["new", "List: pindahkan task ke project lain langsung dari barisnya. Klik nilai di kolom Project, lalu pilih project baru. Tidak perlu membuka detail task."],

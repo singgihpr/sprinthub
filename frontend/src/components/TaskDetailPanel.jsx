@@ -15,6 +15,7 @@ import {
 import IconAction from "@/components/IconAction";
 import TaskComments from "@/components/TaskComments";
 import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
+import ProjectPicker from "@/components/ProjectPicker";
 import TagPicker from "@/components/TagPicker";
 import RichTextEditor from "@/components/RichTextEditor";
 import TaskAttachments from "@/components/TaskAttachments";
@@ -22,7 +23,7 @@ import TaskDevLinks from "@/components/TaskDevLinks";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
-import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, initials, describeActivity, blockersOf, scheduleClashesOf, shiftAfter, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
+import { parseDuration, todayISO, timerSwitchedMessage, cap, assigneesOf, extraProjectsOf, projectMapOf, initials, describeActivity, blockersOf, scheduleClashesOf, shiftAfter, isDone, statusesOf, statusMeta, firstStatus, unionStatuses, taskKey } from "@/lib/tasks";
 import {
   Play, Trash, LinkSimple, Clock, ArrowsClockwise, ListChecks, TreeStructure, ClockCounterClockwise, X,
   CaretUp, CaretDown, ArrowsOut, ArrowLeft, DotsThree, Copy, BookmarkSimple, Eye, LinkBreak, Lock, PencilSimple, WarningCircle,
@@ -120,12 +121,13 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
 
   const base = `/orgs/${currentOrg.org_id}/tasks/${t.task_id}`;
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
-  const project = projects.find((p) => p.project_id === t.project_id);
+  const projectMap = projectMapOf(projects, allTasks);
+  const project = projectMap[t.project_id];
+  const inMain = projects.some((p) => p.project_id === t.project_id); // else only an extra project is open to the user
   const sprint = sprints.find((s) => s.sprint_id === t.sprint_id);
   const creator = memberMap[t.created_by];
   const sprintMap = Object.fromEntries(sprints.map((s) => [s.sprint_id, s]));
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
-  const statusMap = Object.fromEntries(unionStatuses(projects).map((x) => [x.key, x]));
+  const statusMap = Object.fromEntries(unionStatuses(Object.values(projectMap)).map((x) => [x.key, x]));
   const customFields = project?.custom_fields || [];
   const customValues = t.custom_values || {};
   // Send all values so the optimistic copy keeps the other fields.
@@ -280,7 +282,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
     { value: "", label: "Backlog" },
     ...sprints.filter((s) => s.project_id === t.project_id).map((s) => ({ value: s.sprint_id, label: s.name })),
   ];
-  const projectOptions = projects.map((p) => ({ value: p.project_id, label: p.name }));
+  const projectOptions = (inMain || !project ? projects : [project, ...projects]).map((p) => ({ value: p.project_id, label: p.name }));
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -320,7 +322,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
               <DropdownMenuItem onSelect={copyLink}><LinkSimple size={15} className="mr-2" /> Copy link</DropdownMenuItem>
               {canEdit && <DropdownMenuItem onSelect={duplicate} data-testid="detail-duplicate"><Copy size={15} className="mr-2" /> Duplicate</DropdownMenuItem>}
               {canEdit && <DropdownMenuItem onSelect={saveTemplate} data-testid="detail-save-template"><BookmarkSimple size={15} className="mr-2" /> Save as template</DropdownMenuItem>}
-              {canEdit && (
+              {canEdit && inMain && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={del} className="text-red-600 focus:text-red-700" data-testid="detail-delete"><Trash size={15} className="mr-2" /> Delete task</DropdownMenuItem>
@@ -370,8 +372,12 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                 <TagPicker value={t.tags || []} onChange={(tags) => save({ tags })} allTags={allTags} />
               </Field>
               <Field label="Project">
-                <Combobox value={t.project_id} onValueChange={(v) => v !== t.project_id && save({ project_id: v, sprint_id: null })}
-                  options={projectOptions} disabled={Boolean(t.parent_id)} className="h-9" data-testid="detail-project" />
+                <Combobox value={t.project_id} onValueChange={(v) => v !== t.project_id && save({ project_id: v, sprint_id: null, extra_project_ids: extraProjectsOf(t).filter((id) => id !== v) })}
+                  options={projectOptions} disabled={Boolean(t.parent_id) || !inMain} className="h-9" data-testid="detail-project" />
+              </Field>
+              <Field label="Also in">
+                <ProjectPicker value={extraProjectsOf(t)} onChange={(ids) => save({ extra_project_ids: ids })} disabled={Boolean(t.parent_id)}
+                  projects={projects.filter((p) => p.project_id !== t.project_id)} data-testid="detail-extra-projects" />
               </Field>
               <Field label="Sprint">
                 <Combobox value={t.sprint_id || ""} onValueChange={(v) => save({ sprint_id: v || null })} options={sprintOptions} className="h-9" />

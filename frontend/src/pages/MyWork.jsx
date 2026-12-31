@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { useAuth } from "@/context/AuthContext";
 import useTaskData from "@/lib/useTaskData";
-import { assigneesOf, isDone, statusMeta, todayISO, cap } from "@/lib/tasks";
+import { assigneesOf, isDone, projectMapOf, statusMeta, todayISO, cap } from "@/lib/tasks";
 import TaskDetailPanel from "@/components/TaskDetailPanel";
 import { Tag } from "@/components/TagPicker";
 
@@ -42,7 +42,7 @@ export default function MyWork() {
 
   const today = todayISO();
   const weekEnd = endOfWeek();
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, tasks);
   const mine = tasks.filter((t) => !isDone(t) && assigneesOf(t).includes(user?.user_id));
   const bucketOf = (t) => {
     if (!t.due_date) return "none";

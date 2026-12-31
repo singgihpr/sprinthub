@@ -8,6 +8,7 @@ import { Combobox } from "@/components/ui/combobox";
 import InfoTip from "@/components/InfoTip";
 import { CheckCircle, Clock, ListChecks, TrendUp, CalendarBlank, FileCsv, FilePdf, FolderOpen, WarningCircle } from "@phosphor-icons/react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell } from "recharts";
+import { inProject, projectMapOf } from "@/lib/tasks";
 import { exportCSV, exportPDF, buildReport } from "@/lib/analyticsExport";
 
 
@@ -73,12 +74,12 @@ export default function Dashboard({ withPeriodFilter = false }) {
     ]).then(([t, p, m, sp]) => setRefData({ tasks: t.data, projects: p.data, members: m.data, sprints: sp.data }));
   }, [currentOrg, withPeriodFilter]);
 
-  const projectMap = useMemo(() => Object.fromEntries(refData.projects.map((p) => [p.project_id, p])), [refData.projects]);
+  const projectMap = useMemo(() => projectMapOf(refData.projects, refData.tasks), [refData.projects, refData.tasks]);
   const memberMap = useMemo(() => Object.fromEntries(refData.members.map((m) => [m.user_id, m])), [refData.members]);
   const scopedTasks = useMemo(() => {
     if (!range) return [];
     // Same rule as the backend: every task that existed by the end of the period.
-    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end && (projectId === "all" || t.project_id === projectId));
+    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end && (projectId === "all" || inProject(t, projectId)));
   }, [refData.tasks, range, projectId]);
   const project = projectId === "all" ? null : projectMap[projectId];
   const report = useMemo(() => (range && !isGuest

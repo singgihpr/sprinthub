@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { isDone, personName, taskKey } from "@/lib/tasks";
+import { isDone, personName, projectMapOf, taskKey } from "@/lib/tasks";
 
 const PAGES = [
   { to: "/my-work", label: "My Work", icon: Target },
@@ -38,7 +38,7 @@ export default function CommandPalette({ open, onOpenChange }) {
   }, [open, currentOrg]);
 
   const go = (to) => { onOpenChange(false); navigate(to); };
-  const projectMap = Object.fromEntries(data.projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(data.projects, data.tasks);
   // Open tasks first, then the rest; cmdk filters and ranks by what is typed.
   const tasks = [...data.tasks].sort((a, b) => Number(isDone(a)) - Number(isDone(b))).slice(0, 500);
   const pages = PAGES.filter((p) => !(p.hide || []).includes(role) && (!p.only || p.only.includes(role)));

@@ -57,6 +57,7 @@ chmod 600 .env
 | `DB_NAME` | yes | Mongo database name |
 | `JWT_SECRET` | yes | Token signing key. Backend exits if missing. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | no | Seeded admin, defaults `widiardhana@gmail.com` / `Admin@1234` — **change these** |
+| `SUPERADMIN_EMAILS` | no | Comma-separated emails that see and manage every account (menu All Users). They sign up with Google; `/auth/register` refuses them. `ADMIN_EMAIL` is a superadmin too, but only with a non-default `ADMIN_PASSWORD` |
 | `APP_BASE_URL` | no | Public URL used in invite links. Invite emails are only sent when it is `https://` |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ISSUER_URL` | no | Google sign-in; the issuer defaults to `https://accounts.google.com`. Also needs `APP_BASE_URL` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | no | SMTP email; takes precedence over the Emergent proxy when `SMTP_HOST` is set |

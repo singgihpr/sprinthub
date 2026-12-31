@@ -25,6 +25,7 @@ import Docs from "@/pages/Docs";
 import Profile from "@/pages/Profile";
 import Analytics from "@/pages/Analytics";
 import Leaderboard from "@/pages/Leaderboard";
+import AllUsers from "@/pages/AllUsers";
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -66,6 +67,7 @@ function AppRoutes() {
         <Route path="docs/:docId" element={<Docs />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="leaderboard" element={<Leaderboard />} />
+        <Route path="all-users" element={<AllUsers />} />
         <Route path="profile" element={<Profile />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

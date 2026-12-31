@@ -6,13 +6,13 @@ import IconAction from "@/components/IconAction";
 import { Play, Trash, CaretDown, CaretRight, FolderOpen, Eye, Plus, Lock, WarningCircle, X } from "@phosphor-icons/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import PeoplePicker, { AvatarStack } from "@/components/PeoplePicker";
-import TagPicker, { Tag } from "@/components/TagPicker";
-import { TitleCell, MenuCell, DateCell, SaveOnClose, cellButton, hoverButton } from "@/components/InlineCells";
+import { Tag } from "@/components/TagPicker";
+import { TitleCell, MenuCell, DateCell, SaveOnClose, cellButton } from "@/components/InlineCells";
 import BulkBar from "@/components/BulkBar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { timerSwitchedMessage, assigneesOf, blockersOf, scheduleClashesOf, isDone, statusMeta, statusInProject, statusesOf, unionStatuses, listOrder, textOn, cap } from "@/lib/tasks";
+import { timerSwitchedMessage, assigneesOf, extraProjectsOf, inProject, projectMapOf, blockersOf, scheduleClashesOf, isDone, statusMeta, statusInProject, statusesOf, unionStatuses, listOrder, textOn, cap } from "@/lib/tasks";
 
 const PRIO = {
   urgent: "bg-red-100 text-red-700",
@@ -28,6 +28,9 @@ const StatusBadge = ({ status }) => (
 );
 const statusOptions = (project) => statusesOf(project).map((s) => ({ value: s.key, label: s.label, render: <><Dot color={s.color} />{s.label}</> }));
 const ProjectBadge = ({ project }) => <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{project?.key || "—"}</span>;
+const ExtraProjects = ({ task, projectMap }) => extraProjectsOf(task).filter((id) => projectMap[id]).map((id) => (
+  <span key={id} title={`Also in ${projectMap[id].name}`} className="ml-1 text-xs font-mono px-1.5 py-0.5 rounded border border-slate-200 text-slate-500">+{projectMap[id].key}</span>
+));
 const projectOptions = (projects) => projects.map((p) => ({ value: p.project_id, label: p.name, render: <><Dot color={p.color} />{p.name}</> }));
 const People = ({ ids, memberMap }) => (ids.length ? (
   <span className="flex items-center gap-2">
@@ -52,7 +55,8 @@ function QuickAddRow({ id, status, projectId, newTask, projects, members, member
     let fields = newTask(status, projectId);
     if (!fields) { toast.error("Create a project first"); return; }
     // The last used project may not have this section's status: take one that does.
-    const other = !has(fields.project) && projects.find(has);
+    // Inside a chosen project, stay in it and start from the matching status instead.
+    const other = !projectId && !has(fields.project) && projects.find(has);
     if (other) fields = newTask(status, other.project_id);
     setDraft({ title: "", project_id: fields.project.project_id, status: statusInProject(fields.project, { status }).key,
       priority: "medium", assignee_ids: fields.assignee_ids, due_date: null });
@@ -138,10 +142,10 @@ function QuickAddRow({ id, status, projectId, newTask, projects, members, member
   );
 }
 
-export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", statusFilter = "all", tagFilter = [], newTask, saveTask }) {
+export default function ListView({ tasks, allTasks = tasks, projects, members, sprints = [], onEdit, reload, groupBy = "none", projectFilter = "all", statusFilter = "all", tagFilter = [], newTask, saveTask }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, allTasks);
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
   const [collapsed, setCollapsed] = useState({});
   const [closedParents, setClosedParents] = useState(() => new Set()); // parents whose subtasks are folded (open by default)
@@ -159,14 +163,14 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   });
   const taskMap = Object.fromEntries(allTasks.map((t) => [t.task_id, t]));
   const subtasksOf = (id) => allTasks.filter((t) => t.parent_id === id);
-  const allTags = [...new Set(allTasks.flatMap((t) => t.tags || []))].sort();
-  const statuses = listOrder(unionStatuses(projects));
+  const statuses = listOrder(unionStatuses(Object.values(projectMap)));
   const statusByKey = Object.fromEntries(statuses.map((x) => [x.key, x]));
 
   const startTimer = async (task) => {
     const { data } = await api.post(`/orgs/${currentOrg.org_id}/timer/start`, { task_id: task.task_id });
     window.dispatchEvent(new Event("timer-changed"));
-    if (data.stopped) { toast.success(timerSwitchedMessage(data)); reload(); }
+    toast.success(timerSwitchedMessage(data));
+    if (data.stopped) reload();
   };
   const del = async (task) => {
     if (!window.confirm("Delete this task?")) return;
@@ -188,6 +192,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
   const renderOne = (t, showProjectCol, children, depth) => {
     const status = statusMeta(t, projectMap);
     const logged = t.logged_minutes || 0;
+    const inMain = projects.some((p) => p.project_id === t.project_id);
     return (
       <tr key={t.task_id} className="group border-t border-slate-100 hover:bg-slate-50" data-testid={`task-row-${t.task_id}`}>
         <td className={`relative py-3 pr-4 font-medium text-slate-900 ${depth ? "pl-12" : "pl-4"}`}>
@@ -221,17 +226,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               <WarningCircle size={13} weight="fill" aria-label="Schedule clash" />
             </span>
           )}
-          {canEdit ? (
-            <SaveOnClose value={t.tags || []} onSave={(tags) => saveTask(t, { tags })}>
-              {(picker) => (
-                <TagPicker {...picker} allTags={allTags} data-testid={`row-tags-${t.task_id}`}
-                  className={`inline-flex w-auto min-h-0 gap-1.5 border-0 px-1 py-0.5 align-middle shadow-none hover:bg-slate-100 ${picker.value.length ? "ml-1" : `${hoverButton} right-1`}`}>
-                  {picker.value.length ? picker.value.map((tag) => <Tag key={tag} tag={tag} />)
-                    : <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-slate-400"><Plus size={11} />Tag</span>}
-                </TagPicker>
-              )}
-            </SaveOnClose>
-          ) : (t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
+          {(t.tags || []).map((tag) => <Tag key={tag} tag={tag} className="ml-1.5" />)}
           {!t.sprint_id && t.former_sprint_name && (
             <Badge variant="secondary" className="ml-2 text-[10px] font-normal" data-testid={`former-sprint-tag-${t.task_id}`}>
               from {t.former_sprint_name}
@@ -239,14 +234,15 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           )}
         </td>
         {showProjectCol && (
-          <td className="px-4 py-3 hidden lg:table-cell">
-            {/* A subtask is always in its parent's project. */}
-            {canEdit && !t.parent_id ? (
+          <td className="px-4 py-3 hidden lg:table-cell whitespace-nowrap">
+            {/* A subtask is always in its parent's project. Only people in the main project can move the task. */}
+            {canEdit && !t.parent_id && inMain ? (
               <MenuCell label={`Project: ${projectMap[t.project_id]?.name || "none"}`} value={t.project_id} options={projectOptions(projects)}
                 onSave={(v) => saveTask(t, { project_id: v })} data-testid={`row-project-${t.task_id}`}>
                 <ProjectBadge project={projectMap[t.project_id]} />
               </MenuCell>
             ) : <ProjectBadge project={projectMap[t.project_id]} />}
+            <ExtraProjects task={t} projectMap={projectMap} />
           </td>
         )}
         <td className="px-4 py-3">
@@ -285,7 +281,7 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
           <div className="flex items-center justify-end gap-1">
             {canEdit && <IconAction label="Start timer" className="hover:bg-orange-50 hover:text-orange-600" onClick={() => startTimer(t)} data-testid={`start-timer-${t.task_id}`}><Play size={14} weight="fill" /></IconAction>}
             <IconAction label="Open task" onClick={() => onEdit(t)} data-testid={`edit-task-${t.task_id}`}><Eye size={14} /></IconAction>
-            {canEdit && <IconAction label="Delete task" className="hover:bg-red-50 hover:text-red-600" onClick={() => del(t)} data-testid={`delete-task-${t.task_id}`}><Trash size={14} /></IconAction>}
+            {canEdit && inMain && <IconAction label="Delete task" className="hover:bg-red-50 hover:text-red-600" onClick={() => del(t)} data-testid={`delete-task-${t.task_id}`}><Trash size={14} /></IconAction>}
           </div>
         </td>
       </tr>
@@ -356,14 +352,14 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         {tasks.length === 0 ? (
           <div className="text-center py-12 text-slate-500">No tasks. Create one to get started.</div>
         ) : (
-          renderTable({ rows: tasks })
+          renderTable({ rows: tasks, projectId: projectFilter !== "all" ? projectFilter : undefined })
         )}
-        {selected.length > 0 && <BulkBar tasks={selected} projects={projects} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
+        {selected.length > 0 && <BulkBar tasks={selected} projects={Object.values(projectMap)} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
       </div>
     );
   }
 
-  // Grouped by project, or by tag (a task with two tags shows in both groups)
+  // Grouped by project or by tag; a task with two of them shows in both groups
   let groups;
   if (groupBy === "tag") {
     const tags = tagFilter.length ? [...tagFilter].sort() : [...new Set(tasks.flatMap((t) => t.tags || []))].sort();
@@ -381,8 +377,8 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
         )}
       </>
     );
-    groups = projects.map((p) => ({ id: p.project_id, header: projectHeader(p), rows: tasks.filter((t) => t.project_id === p.project_id), project: true }));
-    groups.push({ id: "__none__", header: projectHeader({ name: "No project", key: "—", color: "#94A3B8" }), rows: tasks.filter((t) => !projectMap[t.project_id]), project: true });
+    groups = projects.filter((p) => projectFilter === "all" || p.project_id === projectFilter).map((p) => ({ id: p.project_id, header: projectHeader(p), rows: tasks.filter((t) => inProject(t, p.project_id)), project: true }));
+    groups.push({ id: "__none__", header: projectHeader({ name: "No project", key: "—", color: "#94A3B8" }), rows: tasks.filter((t) => !projects.some((p) => inProject(t, p.project_id))), project: true });
   }
   groups = groups.filter((g) => g.rows.length > 0);
 
@@ -410,14 +406,14 @@ export default function ListView({ tasks, allTasks = tasks, projects, members, s
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="border-t border-slate-100 overflow-x-auto">
-                  {renderTable({ rows, showProjectCol: !project, groupId: id, projectId: project && id !== "__none__" ? id : undefined })}
+                  {renderTable({ rows, showProjectCol: !project, groupId: id, projectId: project && id !== "__none__" ? id : projectFilter !== "all" ? projectFilter : undefined })}
                 </div>
               </CollapsibleContent>
             </div>
           </Collapsible>
         );
       })}
-      {selected.length > 0 && <BulkBar tasks={selected} projects={projects} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
+      {selected.length > 0 && <BulkBar tasks={selected} projects={Object.values(projectMap)} members={members} sprints={sprints} onClear={() => setPicked(new Set())} reload={reload} />}
     </div>
   );
 }

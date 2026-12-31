@@ -43,7 +43,7 @@ export default function TeamActivity() {
     if (!currentOrg) return;
     try {
       const { data } = await api.get(`/orgs/${currentOrg.org_id}/team-activity`);
-      setData(data); setErr("");
+      setData(data); setTick(0); setErr(""); // elapsed_seconds is fresh: count from it again
     } catch (e) {
       setErr(e.response?.status === 403 ? "You need admin or manager role to view team activity." : "Failed to load");
     }

@@ -44,6 +44,14 @@ export const assigneesOf = (t) => t.assignee_ids ?? (t.assignee_id ? [t.assignee
 export const initials = (m) => (m?.name || m?.email || "?").slice(0, 2).toUpperCase();
 export const personName = (m) => m?.name || m?.email || "a former member";
 
+// A task has a main project (statuses, custom fields, sprints, number) and can show in others too.
+export const extraProjectsOf = (t) => t.extra_project_ids || [];
+export const inProject = (t, projectId) => t.project_id === projectId || extraProjectsOf(t).includes(projectId);
+// Projects by id. A task open through an extra project brings its main one along as home_project
+// when the user has no access to that; it is not in `projects`, so it never shows as a choice.
+export const projectMapOf = (projects, tasks = []) => Object.fromEntries(
+  [...tasks.filter((t) => t.home_project).map((t) => t.home_project), ...projects].map((p) => [p.project_id, p]));
+
 // "WEB-12": the project key and the task's number in that project.
 export const taskKey = (t, projectMap) => {
   const key = projectMap?.[t?.project_id]?.key;
@@ -106,6 +114,7 @@ export function describeActivity(a, maps = {}) {
     case "doc_updated": return `edited doc ${q(a.doc_title)}`;
     case "doc_restored": return `restored an older version of doc ${q(a.doc_title)}`;
     case "doc_deleted": return `deleted doc ${q(a.doc_title)}`;
+    case "member_added": return `added ${q(a.text)} to the workspace`;
     case "member_removed": return `removed ${q(a.text)} from the workspace`;
     case "project_deleted": return `deleted project ${q(a.project_name)} and its ${a.count} task${a.count === 1 ? "" : "s"}`;
     case "duplicated": return `duplicated ${q(a.text)} into this task`;
@@ -127,6 +136,7 @@ export function describeActivity(a, maps = {}) {
       if (a.field === "description") return "updated the description";
       if (a.field === "title") return `renamed the task to ${q(a.new)}`;
       if (a.field === "assignee_ids") return `${listDiff(a.old, a.new, (id) => personName(memberMap[id]))} as assignee`;
+      if (a.field === "extra_project_ids") return `${listDiff(a.old, a.new, (id) => projectMap[id]?.name || "another project")} as additional project`;
       if (a.field === "tags") return `${listDiff(a.old, a.new, (x) => `#${x}`)} tag`;
       return `changed ${FIELD_LABEL[a.field] || a.field} from ${val(a.field, a.old)} to ${val(a.field, a.new)}`;
     default: return a.action;

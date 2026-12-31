@@ -16,7 +16,10 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState(() =>
-    new URLSearchParams(window.location.search).get("error") === "google" ? "Google sign-in failed. Please try again or use your email and password." : "");
+    ({
+      google: "Google sign-in failed. Please try again or use your email and password.",
+      disabled: "This account is disabled. Contact your administrator.",
+    })[new URLSearchParams(window.location.search).get("error")] || "");
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(null); // null, "form" or "sent"
 

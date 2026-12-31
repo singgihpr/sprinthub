@@ -1,5 +1,5 @@
 // User guide shown on the Help page, one section per menu or feature.
-// roles: who sees the section (all roles when left out). path: "Open page" link.
+// roles: who sees the section (all roles when left out). superadmin: only superadmins see it. path: "Open page" link.
 const STAFF = ["owner", "admin", "manager", "member"];
 const LEADS = ["owner", "admin", "manager"];
 
@@ -87,11 +87,11 @@ export const GUIDE = [
     id: "tasks-create", title: "Tasks: membuat dan mengubah banyak task", path: "/tasks", roles: STAFF,
     intro: "Buat task dengan cepat dan ubah banyak task sekaligus.",
     steps: [
-      "\"New task\" atau tombol C membuka form lengkap: judul, deskripsi, project, sprint, beberapa assignee, priority, tanggal, tag, dan pengulangan.",
+      "\"New task\" atau tombol C membuka form lengkap: judul, deskripsi, project, project tambahan (\"Also in projects\"), sprint, beberapa assignee, priority, tanggal, tag, dan pengulangan.",
       "Quick add: klik \"+ Add task\" di bawah section List atau kolom Board, ketik judul, tekan Enter. Ulangi untuk task berikutnya; Esc untuk berhenti.",
       "Di List, baris \"+ Add task\" juga bisa langsung diisi Project, Status, Priority, Assignee, dan Due. Simpan dengan Enter di kolom judul atau tombol Save; pilihannya dipakai lagi untuk task berikutnya.",
       "Nilai awal task dari quick add mengikuti status section tersebut serta filter project, assignee, sprint, dan tag yang aktif.",
-      "Edit di baris: di List, klik Project, Status, Priority, Assignee, Due, atau tag pada baris task untuk mengubahnya langsung. Pilihan assignee dan tag tersimpan saat menunya ditutup.",
+      "Edit di baris: di List, klik Project, Status, Priority, Assignee, atau Due pada baris task untuk mengubahnya langsung. Pilihan assignee tersimpan saat menunya ditutup. Tag dan project tambahan diubah di panel detail task.",
       "Pindah project di List: klik kolom Project (tampil di layar lebar, kecuali saat \"Group by project\"). Subtask ikut pindah, sprint dan custom field dikosongkan, dan status disesuaikan bila tidak ada di project baru. Subtask tidak bisa dipindah sendiri; pindahkan parent-nya.",
       "Ganti judul di List: arahkan kursor ke baris, klik ikon pensil (Rename) di samping judul, ketik judul baru, lalu Enter. Esc untuk batal. Klik judulnya untuk membuka detail task.",
       "Edit massal: di List, centang task (atau centang section untuk memilih semua di status itu). Bar di bawah layar muncul.",
@@ -107,6 +107,7 @@ export const GUIDE = [
     intro: "Klik judul task untuk membuka panel detail di sisi kanan. Link panel bisa dibagikan.",
     steps: [
       "Ubah judul, status, assignee, priority, tipe, tag, project, sprint, tanggal, estimasi, dan sprint points langsung di panel. Perubahan tersimpan otomatis.",
+      "Agar task masuk beberapa project, pilih project tambahan di \"Also in\". Project di kolom Project adalah project utama: status, custom field, sprint, dan nomor task mengikuti project itu. Subtask mengikuti parent-nya.",
       "Tambahkan subtask dan checklist untuk memecah pekerjaan.",
       "Tambahkan dependency (\"waiting on\" / \"blocking\"). Task yang masih menunggu ditandai ikon gembok.",
       "Jika start date task lebih awal dari due date task yang ditunggunya, muncul peringatan merah di bawah Dates (dan ikon merah di List). Klik \"Shift dates\" untuk memindahkan jadwal ke setelahnya; durasi task tetap. Mulai di hari yang sama dengan due date-nya diperbolehkan.",
@@ -116,6 +117,8 @@ export const GUIDE = [
       "Menu ⋯ berisi aksi lain: Copy link, Duplicate, Save as template, dan Delete task. Ikon panah melebar membuka task di halaman penuh.",
     ],
     tips: [
+      "Anggota project tambahan bisa membuka dan mengubah task sesuai role, tetapi hanya anggota project utama (serta Owner dan Admin) yang bisa memindahkan project utama atau menghapus task.",
+      "Di List dan Board, project tambahan tampil sebagai +KEY di samping project utama.",
       "J / K membuka task berikutnya / sebelumnya, E langsung mengedit judul.",
       "Pilih Repeat (Daily, Weekly, Monthly) saat membuat task agar task berikutnya dibuat otomatis setiap tengah malam WIB.",
     ],
@@ -128,7 +131,7 @@ export const GUIDE = [
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",
       "Edit atau hapus catatan waktu milik Anda dari panel task.",
-      "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih.",
+      "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih. Timer yang masih berjalan baru masuk Timesheet setelah dihentikan.",
     ],
   },
   {
@@ -185,6 +188,8 @@ export const GUIDE = [
       "Periksa pemetaan kolom dan status, lihat preview dan peringatan, lalu klik Import. Unduh laporan .csv jika ada baris yang dilewati.",
     ],
     tips: [
+      "Task yang ada di beberapa project dihitung di laporan setiap project, tetapi hanya sekali di total semua project.",
+      "Bila project dihapus, task yang juga ada di project lain pindah ke project itu; task lainnya ikut terhapus.",
       "Maksimal 2.000 baris dan 10 MB per file. Baris tanpa judul atau dengan tanggal yang tidak terbaca dilewati.",
       "Assignee dicocokkan dengan email atau nama anggota workspace; yang tidak cocok dibiarkan tanpa assignee.",
       "Sprint dicocokkan dengan nama sprint yang sudah ada di project; yang tidak ada masuk Backlog.",
@@ -207,7 +212,7 @@ export const GUIDE = [
     id: "team", title: "Team Activity dan Activity Log", path: "/activity", roles: LEADS,
     intro: "Pantau aktivitas tim di seluruh workspace.",
     steps: [
-      "Team Activity: ringkasan task dan jam per anggota.",
+      "Team Activity: ringkasan task dan jam per anggota. \"Working on\" adalah timer yang sedang berjalan; Today, Week, dan Recent time hanya menghitung waktu yang sudah tersimpan.",
       "Activity Log: semua perubahan task (siapa, apa, kapan), termasuk catatan waktu dan task yang sudah dihapus.",
       "Gunakan filter orang dan project untuk mempersempit log.",
     ],
@@ -229,6 +234,21 @@ export const GUIDE = [
       "Anggota yang dihapus keluar dari semua project workspace ini dan dilepas dari task-nya. Waktu tercatat, komentar, dan aktivitasnya tetap ada; akunnya dan workspace lain tidak terpengaruh.",
       "Resend invite membuat link baru yang berlaku 7 hari; link lama tidak bisa dipakai lagi.",
       "Lupa password? Klik \"Forgot password?\" di halaman login. Link reset dikirim ke email, berlaku 1 jam, dan hanya sekali pakai. Setelah password diganti, semua sesi lain keluar otomatis.",
+    ],
+  },
+  {
+    id: "all-users", title: "All Users (superadmin)", path: "/all-users", superadmin: true,
+    intro: "Semua akun yang terdaftar di sistem, di workspace mana pun. Superadmin ditetapkan di konfigurasi server.",
+    steps: [
+      "Buka menu All Users. Akun terbaru ada di atas, termasuk yang baru pertama kali login dengan Google.",
+      "Setiap baris menampilkan nama, email, workspace dan role-nya, cara login (Google, Password, atau Invited), dan tanggal daftar. Cari dengan nama, email, atau nama workspace.",
+      "⋯ > Add to workspace: pilih workspace dan role. Penambahan tercatat di Activity Log workspace itu.",
+      "⋯ > Disable account: orang itu langsung keluar dan tidak bisa login lagi. Enable account mengaktifkannya kembali.",
+    ],
+    tips: [
+      "Superadmin tidak bisa membuka isi workspace yang tidak diikutinya.",
+      "Akun superadmin tidak bisa dinonaktifkan atau ditambahkan ke workspace dari halaman ini; undang lewat Members.",
+      "Menonaktifkan akun menyimpan timer yang berjalan. Task, komentar, dan riwayatnya tetap ada.",
     ],
   },
   {

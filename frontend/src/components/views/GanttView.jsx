@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 
-import { statusMeta, isDone } from "@/lib/tasks";
+import { projectMapOf, statusMeta, isDone } from "@/lib/tasks";
 
 function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / 86400000);
@@ -11,7 +11,7 @@ const DAY = 40;   // day width in px
 const LABEL = 240; // task-name column width in px
 
 export default function GanttView({ tasks, projects = [], onEdit }) {
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, tasks);
   const withDates = tasks.filter((t) => t.start_date && t.due_date);
   const rowOf = Object.fromEntries(withDates.map((t, i) => [t.task_id, i]));
 

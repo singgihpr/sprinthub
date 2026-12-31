@@ -102,7 +102,7 @@ export default function ProjectDialog({ open, onOpenChange, project, orgMembers,
   };
 
   const deleteProject = async () => {
-    if (!window.confirm(`Permanently delete "${project.name}"? All its sprints, tasks, comments and time entries will be deleted too.`)) return;
+    if (!window.confirm(`Permanently delete "${project.name}"? All its sprints, tasks, comments and time entries will be deleted too. Tasks that are also in another project move there.`)) return;
     setBusy(true);
     try {
       const { data } = await api.delete(`/orgs/${currentOrg.org_id}/projects/${project.project_id}`);

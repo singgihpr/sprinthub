@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import TaskComments from "@/components/TaskComments";
-import { statusesOf, firstStatus, assigneesOf } from "@/lib/tasks";
+import { statusesOf, firstStatus, assigneesOf, extraProjectsOf } from "@/lib/tasks";
+import ProjectPicker from "@/components/ProjectPicker";
 import PeoplePicker from "@/components/PeoplePicker";
 
 const PRIORITY = ["low", "medium", "high", "urgent"];
@@ -22,7 +23,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
   const [templateId, setTemplateId] = useState("");
   const [form, setForm] = useState({
     title: "", description: "", status: "todo", priority: "medium", type: "task",
-    project_id: "", assignee_ids: [], sprint_id: "", start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
+    project_id: "", extra_project_ids: [], assignee_ids: [], sprint_id: "", start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
   });
 
   useEffect(() => {
@@ -30,7 +31,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
       setForm({
         title: task.title || "", description: task.description || "",
         status: task.status || "todo", priority: task.priority || "medium",
-        type: task.type || "task", project_id: task.project_id || "",
+        type: task.type || "task", project_id: task.project_id || "", extra_project_ids: extraProjectsOf(task),
         assignee_ids: assigneesOf(task), sprint_id: task.sprint_id || "",
         start_date: task.start_date || "", due_date: task.due_date || "",
         estimate_hours: task.estimate_hours || 0, repeat: task.repeat || "none",
@@ -38,7 +39,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
     } else {
       setForm({
         title: "", description: "", status: firstStatus(projects?.[0], "todo").key, priority: "medium", type: "task",
-        project_id: projects?.[0]?.project_id || "", assignee_ids: [], sprint_id: "",
+        project_id: projects?.[0]?.project_id || "", extra_project_ids: [], assignee_ids: [], sprint_id: "",
         start_date: "", due_date: "", estimate_hours: 0, repeat: "none",
       });
     }
@@ -128,7 +129,7 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
           <div className="grid grid-cols-2 gap-4">
             <div>
               <Label>Project</Label>
-              <Combobox value={form.project_id} onValueChange={(v) => setForm({ ...form, project_id: v, sprint_id: "",
+              <Combobox value={form.project_id} onValueChange={(v) => setForm({ ...form, project_id: v, sprint_id: "", extra_project_ids: form.extra_project_ids.filter((id) => id !== v),
                   status: firstStatus(projects.find((p) => p.project_id === v), "todo").key })}
                 placeholder="Select project"
                 options={(projects || []).map((p) => ({ value: p.project_id, label: p.name }))}
@@ -140,6 +141,16 @@ export default function TaskDialog({ open, onOpenChange, task, projects, members
                 placeholder="Backlog" options={sprintOptions} className="mt-1.5" data-testid="task-sprint-select" />
             </div>
           </div>
+          {projects?.length > 1 && (
+            <div>
+              <Label>Also in projects</Label>
+              <div className="mt-1.5">
+                <ProjectPicker value={form.extra_project_ids} onChange={(ids) => setForm({ ...form, extra_project_ids: ids })}
+                  projects={projects.filter((p) => p.project_id !== form.project_id)} data-testid="task-extra-projects" />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">The main project sets the task's statuses, sprint and number.</p>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-4">
             <div>
               <Label>Status</Label>

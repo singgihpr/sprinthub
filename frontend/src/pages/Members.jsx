@@ -137,6 +137,7 @@ export default function Members() {
                     <Badge variant="secondary">{ROLE_LABEL[m.role] || m.role}</Badge>
                   )}
                   {m.invited && <Badge variant="outline" className="ml-2 text-amber-600 border-amber-300 bg-amber-50">Invited</Badge>}
+                  {m.disabled && <Badge variant="outline" className="ml-2 text-red-600 border-red-300 bg-red-50">Disabled</Badge>}
                 </td>
                 <td className="px-6 py-4 text-slate-500 text-xs hidden sm:table-cell">{m.created_at?.slice(0, 10) || "—"}</td>
                 {canManage && (

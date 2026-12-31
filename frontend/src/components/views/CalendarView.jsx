@@ -5,7 +5,7 @@ import { useOrg } from "@/context/OrgContext";
 import { Button } from "@/components/ui/button";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 
-import { statusMeta } from "@/lib/tasks";
+import { projectMapOf, statusMeta } from "@/lib/tasks";
 
 // Dates as YYYY-MM-DD in the browser's time zone (toISOString would shift them to UTC).
 const isoDay = (d) => d.toLocaleDateString("en-CA");
@@ -16,7 +16,7 @@ export default function CalendarView({ tasks, projects = [], onEdit, reload }) {
   const { currentOrg } = useOrg();
   const canEdit = currentOrg?.role !== "guest";
   const [dropDay, setDropDay] = useState(null);
-  const projectMap = Object.fromEntries(projects.map((p) => [p.project_id, p]));
+  const projectMap = projectMapOf(projects, tasks);
   const [cursor, setCursor] = useState(new Date());
   const year = cursor.getFullYear();
   const month = cursor.getMonth();

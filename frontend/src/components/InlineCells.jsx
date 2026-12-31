@@ -10,7 +10,7 @@ export const cellButton = "-mx-1.5 rounded-md px-1.5 py-1 text-left hover:bg-sla
 
 // Buttons that show on row hover float over the end of the cell, so they take no room while hidden.
 // Touch screens have no hover: there they are always shown, in the text flow.
-export const hoverButton = "absolute top-1/2 -translate-y-1/2 bg-slate-50 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100";
+const hoverButton = "absolute top-1/2 -translate-y-1/2 bg-slate-50 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100";
 
 // The title opens the task; the pencil next to it renames it. Enter or leaving the field saves, Esc cancels.
 export function TitleCell({ task, canEdit, onOpen, onSave }) {
@@ -39,7 +39,7 @@ export function TitleCell({ task, canEdit, onOpen, onSave }) {
       </button>
       {canEdit && (
         <button type="button" onClick={() => setDraft(task.title)} title="Rename" aria-label={`Rename ${task.title}`} data-testid={`rename-task-${task.task_id}`}
-          className={`${hoverButton} ${task.tags?.length ? "right-1" : "right-14"} rounded p-1 align-middle text-slate-400 hover:bg-slate-100 hover:text-indigo-600`}>
+          className={`${hoverButton} right-1 rounded p-1 align-middle text-slate-400 hover:bg-slate-100 hover:text-indigo-600`}>
           <PencilSimple size={13} />
         </button>
       )}

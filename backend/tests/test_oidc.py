@@ -87,3 +87,10 @@ def test_not_configured(ctx, monkeypatch):
     monkeypatch.setattr(server, "OIDC_CLIENT_ID", "")
     r = asyncio.run(server.oidc_login())
     assert r.headers["location"] == "https://app.test/login?error=google"
+
+
+def test_disabled_account_cannot_sign_in(ctx):
+    ctx["db"].users.docs.append({"user_id": "u1", "email": "jane@x.com", "disabled": True})
+    _, r = ctx["sign_in"]()
+    assert r.headers["location"] == "https://app.test/login?error=disabled"
+    assert "access_token" not in r.headers.get("set-cookie", "")

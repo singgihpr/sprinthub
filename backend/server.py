@@ -16,6 +16,7 @@ import secrets
 import hmac
 import re as _re_mod
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 import smtplib
 import bcrypt
 import jwt
@@ -107,11 +108,30 @@ async def get_current_user(request: Request) -> dict:
         changed = user.get("password_changed_at")
         if changed and payload.get("iat", 0) < int(datetime.fromisoformat(changed).timestamp()):  # iat is whole seconds
             raise HTTPException(status_code=401, detail="Session ended. Please log in again.")
+        if user.get("disabled"):
+            raise HTTPException(status_code=401, detail=ACCOUNT_DISABLED)
+        user["is_superadmin"] = is_superadmin(user["email"])
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+# Superadmins see and manage every account (not workspace content): SUPERADMIN_EMAILS, comma separated, and
+# ADMIN_EMAIL. The latter needs its own ADMIN_PASSWORD, because the built-in default is public.
+DEFAULT_ADMIN_PASSWORD = "Admin@1234"
+SUPERADMINS = {e.strip().lower() for e in os.environ.get("SUPERADMIN_EMAILS", "").split(",") if e.strip()}
+if os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD) != DEFAULT_ADMIN_PASSWORD:
+    SUPERADMINS.add(os.environ["ADMIN_EMAIL"].strip().lower())
+ACCOUNT_DISABLED = "This account is disabled. Contact your administrator."
+
+def is_superadmin(email: str) -> bool:
+    return email.lower() in SUPERADMINS
+
+async def require_superadmin(user: dict = Depends(get_current_user)) -> dict:
+    if not user["is_superadmin"]:
+        raise HTTPException(status_code=403, detail="Superadmin only")
+    return user
 
 def set_auth_cookie(response: Response, token: str):
     response.set_cookie(
@@ -219,7 +239,8 @@ class SprintUpdate(BaseModel):
     status: Optional[Literal["planned", "active", "completed"]] = None
 
 class TaskCreate(BaseModel):
-    project_id: str
+    project_id: str  # the main project: gives the task its statuses, custom fields, sprints and number
+    extra_project_ids: List[str] = Field([], max_length=20)  # other projects the task also shows in
     title: str
     description: Optional[str] = ""
     status: Optional[str] = None  # a key of the project's statuses; default: its first status
@@ -254,6 +275,7 @@ class TaskUpdate(BaseModel):
     watcher_ids: Optional[List[str]] = None
     tags: Optional[List[str]] = None
     project_id: Optional[str] = None
+    extra_project_ids: Optional[List[str]] = Field(None, max_length=20)
     sprint_id: Optional[str] = None
     start_date: Optional[str] = None
     due_date: Optional[str] = None
@@ -402,6 +424,8 @@ async def register(body: RegisterBody, response: Response):
     existing = await db.users.find_one({"email": email})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
+    if is_superadmin(email):  # sign-up does not prove who owns the address; Google does
+        raise HTTPException(status_code=403, detail="Use Continue with Google for this email")
     user_id = new_id("user")
     doc = {
         "user_id": user_id,
@@ -432,12 +456,14 @@ async def login(body: LoginBody, response: Response):
     user = await db.users.find_one({"email": email})
     if not user or not user.get("password_hash") or not verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if user.get("disabled"):
+        raise HTTPException(status_code=403, detail=ACCOUNT_DISABLED)
     token = create_access_token(user["user_id"], email)
     set_auth_cookie(response, token)
     return {
         "user_id": user["user_id"], "email": email,
         "name": user.get("name"), "picture": user.get("picture"),
-        "token": token
+        "is_superadmin": is_superadmin(email), "token": token
     }
 
 @api.post("/auth/logout")
@@ -455,7 +481,8 @@ async def update_profile(body: ProfileUpdate, user: dict = Depends(get_current_u
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
-    return await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
+    updated = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
+    return {**updated, "is_superadmin": user["is_superadmin"]}
 
 @api.post("/auth/change-password")
 async def change_password(body: PasswordChange, user: dict = Depends(get_current_user)):
@@ -531,9 +558,9 @@ OIDC_STATE_COOKIE = "oidc_state"
 def _oidc_redirect_uri() -> str:
     return f"{APP_BASE_URL}/api/auth/oidc/callback"
 
-def _oidc_failed(reason: str) -> RedirectResponse:
+def _oidc_failed(reason: str, error: str = "google") -> RedirectResponse:
     logger.warning(f"Google sign-in failed: {reason}")
-    res = RedirectResponse(f"{APP_BASE_URL}/login?error=google", status_code=302)
+    res = RedirectResponse(f"{APP_BASE_URL}/login?error={error}", status_code=302)
     res.delete_cookie(OIDC_STATE_COOKIE, path="/api/auth/oidc")
     return res
 
@@ -593,6 +620,8 @@ async def oidc_callback(request: Request, code: str = "", state: str = "", error
         return _oidc_failed(repr(e))
     email = data["email"].lower()
     user = await db.users.find_one({"email": email})
+    if user and user.get("disabled"):
+        return _oidc_failed("account disabled", "disabled")
     if not user:
         user_id = new_id("user")
         user_doc = {
@@ -895,7 +924,73 @@ async def accept_invite(token: str, body: InviteAccept, response: Response):
     jwt_token = create_access_token(u["user_id"], u["email"])
     set_auth_cookie(response, jwt_token)
     return {"user_id": u["user_id"], "email": u["email"], "name": u.get("name"),
-            "picture": u.get("picture"), "token": jwt_token}
+            "picture": u.get("picture"), "is_superadmin": is_superadmin(u["email"]), "token": jwt_token}
+
+# ----------------------
+# Superadmin: every account in the system
+# ----------------------
+class AdminUserUpdate(BaseModel):
+    disabled: bool
+
+class AdminOrgAdd(BaseModel):
+    org_id: str
+    role: OrgRole = "member"
+
+@api.get("/admin/users")
+async def admin_list_users(user: dict = Depends(require_superadmin)):
+    """All accounts with their workspaces, newest first, and all workspaces to choose from."""
+    # ponytail: everything in one reply; page it when accounts reach the thousands
+    orgs = await db.organizations.find({}, {"_id": 0, "org_id": 1, "name": 1}).sort("name", 1).to_list(None)
+    names = {o["org_id"]: o["name"] for o in orgs}
+    joined = {}
+    async for m in db.memberships.find({}, {"_id": 0, "user_id": 1, "org_id": 1, "role": 1}):
+        if m["org_id"] in names:
+            joined.setdefault(m["user_id"], []).append({"org_id": m["org_id"], "name": names[m["org_id"]], "role": m["role"]})
+    users = await db.users.find({}, {"_id": 0}).sort("created_at", -1).to_list(None)
+    return {"orgs": orgs, "users": [{
+        **{k: u.get(k) for k in ("user_id", "email", "name", "picture", "created_at")},
+        "sign_in": "google" if u.get("auth_provider") == "google" else "invited" if _is_invited(u) else "password",
+        "disabled": bool(u.get("disabled")), "is_superadmin": is_superadmin(u["email"]),
+        "orgs": joined.get(u["user_id"], []),
+    } for u in users]}
+
+async def _admin_target(user_id: str) -> dict:
+    """The account a superadmin acts on. Superadmins are out of reach: they cannot lock each other out,
+    nor add each other to workspaces to read their content."""
+    u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    if is_superadmin(u["email"]):
+        raise HTTPException(status_code=400, detail="Superadmin accounts cannot be changed here")
+    return u
+
+@api.patch("/admin/users/{user_id}")
+async def admin_update_user(user_id: str, body: AdminUserUpdate, user: dict = Depends(require_superadmin)):
+    """Disable an account (it is signed out at once and cannot sign in) or enable it again."""
+    await _admin_target(user_id)
+    await db.users.update_one({"user_id": user_id}, {"$set": {"disabled": body.disabled}})
+    if body.disabled:
+        async for t in db.active_timers.find({"user_id": user_id}, {"_id": 0, "org_id": 1}):
+            await _finish_timer(t["org_id"], user_id)
+    logger.info(f"Superadmin {user['user_id']} set disabled={body.disabled} on {user_id}")
+    return {"ok": True}
+
+@api.post("/admin/users/{user_id}/orgs")
+async def admin_add_to_org(user_id: str, body: AdminOrgAdd, user: dict = Depends(require_superadmin)):
+    u = await _admin_target(user_id)
+    if not await db.organizations.find_one({"org_id": body.org_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if await db.memberships.find_one({"org_id": body.org_id, "user_id": user_id}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="User already a member")
+    now = now_utc().isoformat()
+    await db.memberships.insert_one({"membership_id": new_id("mem"), "org_id": body.org_id,
+                                     "user_id": user_id, "role": body.role, "created_at": now})
+    await db.task_activity.insert_one({  # so the workspace's own admins can see who did it
+        "activity_id": new_id("act"), "org_id": body.org_id, "task_id": None, "project_id": None,
+        "user_id": user["user_id"], "actor_name": user.get("name") or user["email"],
+        "action": "member_added", "text": u.get("name") or u["email"], "created_at": now,
+    })
+    return {"ok": True}
 
 # ----------------------
 # Projects
@@ -921,8 +1016,42 @@ async def require_task_access(org_id: str, task_id: str, user: dict) -> dict:
     task = await db.tasks.find_one({"task_id": task_id, "org_id": org_id}, {"_id": 0})
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    await require_project_access(org_id, task["project_id"], user)
+    m = await ensure_member(org_id, user["user_id"])
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    if allowed is not None and not set(allowed) & set(task_projects(task)):
+        raise HTTPException(status_code=403, detail="No access to this project")
     return task
+
+def task_projects(t: dict) -> list:
+    """The task's main project, then the others it shows in. Access to any of them opens the task."""
+    return [t["project_id"], *(t.get("extra_project_ids") or [])]
+
+def in_projects(ids: list) -> dict:
+    """Mongo filter: tasks (or their activity) that show in any of these projects."""
+    return {"$or": [{"project_id": {"$in": ids}}, {"extra_project_ids": {"$in": ids}}]}
+
+def visible_project(t: dict, allowed: Optional[list]) -> str:
+    """The project to name next to a task: its main one, unless the user can only open another."""
+    return next((p for p in task_projects(t) if allowed is None or p in allowed), t["project_id"])
+
+async def require_main_project(org_id: str, task: dict, user: dict):
+    """Moving or deleting a task takes it from its main project, so an extra project is not enough."""
+    try:
+        await require_project_access(org_id, task["project_id"], user)
+    except HTTPException:
+        raise HTTPException(status_code=403, detail="Only people in the task's main project can move or delete it")
+
+async def clean_extra_projects(org_id: str, wanted: list, user: dict, current: list = ()) -> list:
+    """Extra projects chosen by the user. Ones already set that the user cannot see are kept."""
+    m = await ensure_member(org_id, user["user_id"])
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    hidden = [p for p in current if allowed is not None and p not in allowed]
+    wanted = [p for p in dict.fromkeys(wanted) if p not in hidden]
+    if allowed is not None and set(wanted) - set(allowed):
+        raise HTTPException(status_code=403, detail="No access to this project")
+    if await db.projects.count_documents({"org_id": org_id, "project_id": {"$in": wanted}}) != len(wanted):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return wanted + hidden
 
 @api.get("/orgs/{org_id}/projects")
 async def list_projects(org_id: str, user: dict = Depends(get_current_user)):
@@ -1002,6 +1131,12 @@ async def delete_project(org_id: str, project_id: str, user: dict = Depends(get_
     project = await db.projects.find_one({"project_id": project_id, "org_id": org_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    # Tasks that also show in another project move there instead of being deleted.
+    shared = await db.tasks.find({"org_id": org_id, "project_id": project_id, "parent_id": None, "extra_project_ids.0": {"$exists": True}}, {"_id": 0}).to_list(None)
+    for t in shared:
+        await update_task(org_id, t["task_id"], TaskUpdate(project_id=t["extra_project_ids"][0]), user)
+    for coll in (db.tasks, db.recurring_tasks):
+        await coll.update_many({"org_id": org_id, "extra_project_ids": project_id}, {"$pull": {"extra_project_ids": project_id}})
     # Cascade: collect task ids, then delete children
     task_ids = [t["task_id"] async for t in db.tasks.find({"org_id": org_id, "project_id": project_id}, {"_id": 0, "task_id": 1})]
     await db.tasks.delete_many({"org_id": org_id, "project_id": project_id})
@@ -1136,7 +1271,7 @@ async def delete_sprint(org_id: str, sprint_id: str, user: dict = Depends(get_cu
 # ----------------------
 # Fields whose changes are written to the task activity log.
 ACTIVITY_FIELDS = ["title", "description", "status", "priority", "type", "assignee_ids", "tags",
-                   "project_id", "sprint_id", "start_date", "due_date", "estimate_hours", "points"]
+                   "project_id", "extra_project_ids", "sprint_id", "start_date", "due_date", "estimate_hours", "points"]
 
 def task_assignees(t: dict) -> list:
     """Assignees of a task; tasks made before multi-assignee only have assignee_id."""
@@ -1161,17 +1296,17 @@ async def clean_people(org_id: str, ids: list) -> list:
     members = await org_member_ids(org_id)
     return list(dict.fromkeys(i for i in ids or [] if i in members))
 
-async def project_people(org_id: str, project_id: str) -> set:
-    """Everyone who can open the project: its members, and the workspace's owners and admins."""
+async def project_people(org_id: str, project_ids: list) -> set:
+    """Everyone who can open any of the projects: their members, and the workspace's owners and admins."""
     ms = await db.memberships.find({"org_id": org_id}, {"_id": 0, "user_id": 1, "role": 1}).to_list(1000)
-    pm = await db.project_members.find({"org_id": org_id, "project_id": project_id}, {"_id": 0, "user_id": 1}).to_list(1000)
+    pm = await db.project_members.find({"org_id": org_id, "project_id": {"$in": project_ids}}, {"_id": 0, "user_id": 1}).to_list(5000)
     in_project = {p["user_id"] for p in pm}
     return {m["user_id"] for m in ms if m["role"] in ("owner", "admin") or m["user_id"] in in_project}
 
-async def ensure_can_open(org_id: str, project_id: str, ids: list, user: dict):
-    """People given work in a project must be able to open it. Whoever may manage project members
-    (manager and up) adds them by assigning; anyone else is refused."""
-    can_open = await project_people(org_id, project_id)
+async def ensure_can_open(org_id: str, project_ids: list, ids: list, user: dict):
+    """People given work must be able to open one of the task's projects. Whoever may manage project members
+    (manager and up) adds them by assigning, to the first project they can open; anyone else is refused."""
+    can_open = await project_people(org_id, project_ids)
     missing = [i for i in dict.fromkeys(ids) if i not in can_open]
     if not missing:
         return
@@ -1180,6 +1315,8 @@ async def ensure_can_open(org_id: str, project_id: str, ids: list, user: dict):
         found = await db.users.find({"user_id": {"$in": missing}}, {"_id": 0, "name": 1, "email": 1}).to_list(100)
         names = ", ".join(u.get("name") or u["email"] for u in found)
         raise HTTPException(status_code=403, detail=f"Not in this project: {names}. Ask a manager to add them first.")
+    allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
+    project_id = visible_project({"project_id": project_ids[0], "extra_project_ids": project_ids[1:]}, allowed)
     for uid in missing:
         await db.project_members.update_one(
             {"org_id": org_id, "project_id": project_id, "user_id": uid},
@@ -1187,10 +1324,10 @@ async def ensure_can_open(org_id: str, project_id: str, ids: list, user: dict):
 
 async def notify(org_id: str, task: dict, actor_id: str, activity: dict, extra: tuple = ()):
     """In-app notification for the task's watchers and assignees (never the actor),
-    except people who cannot open the task's project."""
+    except people who cannot open any of the task's projects."""
     recipients = (set(task.get("watcher_ids") or []) | set(task_assignees(task)) | set(extra)) - {actor_id}
     if recipients:
-        recipients &= await project_people(org_id, task["project_id"])
+        recipients &= await project_people(org_id, task_projects(task))
     if not recipients:
         return
     now = now_utc().isoformat()
@@ -1218,7 +1355,7 @@ async def log_activity(org_id: str, task: dict, user_id: str, action: str, quiet
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": task["task_id"],
         # Kept so the workspace log can filter by project and name the task after it is deleted.
-        "project_id": task.get("project_id"), "task_title": task.get("title"),
+        "project_id": task.get("project_id"), "extra_project_ids": task.get("extra_project_ids") or [], "task_title": task.get("title"),
         "user_id": user_id, "action": action, "created_at": now_utc().isoformat(), **extra,
     })
     if not quiet:
@@ -1243,20 +1380,32 @@ async def list_tasks(org_id: str, user: dict = Depends(get_current_user)):
     allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
     q = {"org_id": org_id}
     if allowed is not None:
-        q["project_id"] = {"$in": allowed}
-    return await db.tasks.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+        q |= in_projects(allowed)
+    tasks = await db.tasks.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    # Someone who only has an extra project still needs the main one's name, key, statuses and fields.
+    away = {t["project_id"] for t in tasks} - set(allowed) if allowed is not None else set()
+    if away:
+        home = {p["project_id"]: p async for p in db.projects.find({"org_id": org_id, "project_id": {"$in": list(away)}},
+                {"_id": 0, "project_id": 1, "name": 1, "key": 1, "color": 1, "statuses": 1, "custom_fields": 1})}
+        for t in tasks:
+            if t["project_id"] in home:
+                t["home_project"] = home[t["project_id"]]
+    return tasks
 
 @api.post("/orgs/{org_id}/tasks")
 async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
-    await require_project_access(org_id, body.project_id, user)
-    if body.parent_id:
+    if body.parent_id:  # a subtask is in its parent's projects
         parent = await require_task_access(org_id, body.parent_id, user)
         if parent.get("parent_id"):
             raise HTTPException(status_code=400, detail="Subtasks cannot have subtasks")
         if parent["project_id"] != body.project_id:
             raise HTTPException(status_code=400, detail="A subtask must be in its parent's project")
         body.repeat = "none"
+        extras = parent.get("extra_project_ids") or []
+    else:
+        await require_project_access(org_id, body.project_id, user)
+        extras = [p for p in await clean_extra_projects(org_id, body.extra_project_ids, user) if p != body.project_id]
     tpl = None
     if body.template_id:
         tpl = await db.task_templates.find_one({"template_id": body.template_id, "org_id": org_id}, {"_id": 0})
@@ -1275,7 +1424,7 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
     recurring_id = new_id("rec") if repeat in ("daily", "weekly", "monthly") else None
     doc = {
         "task_id": new_id("tsk"), "org_id": org_id,
-        "project_id": body.project_id, "title": body.title,
+        "project_id": body.project_id, "extra_project_ids": extras, "title": body.title,
         "description": body.description, "status": st["key"], "status_category": st["category"],
         "priority": body.priority, "type": body.type, "points": body.points, "custom_values": custom_values,
         "assignee_id": assignee_ids[0] if assignee_ids else None, "assignee_ids": assignee_ids,
@@ -1290,14 +1439,14 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
         "completed_at": now_utc().isoformat() if st["category"] == "done" else None,
         "parent_id": body.parent_id, "checklist": checklist,
     }
-    await ensure_can_open(org_id, body.project_id, assignee_ids, user)
+    await ensure_can_open(org_id, task_projects(doc), assignee_ids, user)
     await insert_task(doc)
     await log_activity(org_id, doc, user["user_id"], "created")
     if body.parent_id:
         await log_activity(org_id, parent, user["user_id"], "subtask_added", text=body.title)
     for title in (tpl or {}).get("subtasks") or []:
         await insert_task({
-            **{k: doc[k] for k in ("org_id", "project_id", "sprint_id", "priority", "type", "created_by")},
+            **{k: doc[k] for k in ("org_id", "project_id", "extra_project_ids", "sprint_id", "priority", "type", "created_by")},
             "task_id": new_id("tsk"), "title": title, "description": "",
             "status": pick_status(project, None, "todo")["key"], "status_category": pick_status(project, None, "todo")["category"],
             "points": None, "custom_values": {}, "assignee_id": None, "assignee_ids": [], "watcher_ids": [user["user_id"]], "tags": [],
@@ -1313,7 +1462,7 @@ async def create_task(org_id: str, body: TaskCreate, user: dict = Depends(get_cu
             base_date = local_today()
         next_start = _advance_date(base_date, repeat)
         await db.recurring_tasks.insert_one({
-            "recurring_id": recurring_id, "org_id": org_id, "project_id": body.project_id,
+            "recurring_id": recurring_id, "org_id": org_id, "project_id": body.project_id, "extra_project_ids": extras,
             "title": body.title, "description": body.description or "",
             "priority": body.priority, "type": body.type,
             "assignee_id": doc["assignee_id"], "assignee_ids": assignee_ids, "tags": tags,
@@ -1426,6 +1575,15 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     moving = "project_id" in updates and updates["project_id"] != task["project_id"]
     if "project_id" in updates and not moving:
         del updates["project_id"]
+    main, old_extras = updates.get("project_id", task["project_id"]), task.get("extra_project_ids") or []
+    extras = old_extras
+    if "extra_project_ids" in updates:
+        extras = await clean_extra_projects(org_id, updates.pop("extra_project_ids"), user, old_extras)
+    extras = [p for p in extras if p != main]
+    if set(extras) != set(old_extras):
+        if task.get("parent_id"):
+            raise HTTPException(status_code=400, detail="Change the parent task instead")
+        updates["extra_project_ids"] = extras
     target = await db.projects.find_one({"project_id": updates.get("project_id", task["project_id"]), "org_id": org_id}, {"_id": 0})
     if "status" in updates and updates["status"] not in {x["key"] for x in project_statuses(target)}:
         raise HTTPException(status_code=400, detail="Unknown status for this project")
@@ -1446,6 +1604,7 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     if moving:
         if task.get("parent_id"):
             raise HTTPException(status_code=400, detail="Move the parent task instead")
+        await require_main_project(org_id, task, user)
         await require_project_access(org_id, updates["project_id"], user)
         # Sprints belong to one project: keep the sprint only if it is in the new project.
         sid = updates.get("sprint_id")
@@ -1455,16 +1614,18 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     if updates.get("sprint_id"):
         updates["former_sprint_name"] = None
     people = updates.get("assignee_ids", task_assignees(task))
-    if moving:  # subtasks move along, with their assignees
+    if moving or set(old_extras) - set(extras):  # subtasks come along; nobody assigned may lose access
         async for sub in db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0, "assignee_ids": 1, "assignee_id": 1}):
             people = people + task_assignees(sub)
         people = await clean_people(org_id, people)
     else:
         people = [i for i in people if i not in task_assignees(task)]
-    await ensure_can_open(org_id, updates.get("project_id", task["project_id"]), people, user)
+    await ensure_can_open(org_id, [main, *extras], people, user)
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
+    if "extra_project_ids" in updates:
+        await db.tasks.update_many({"org_id": org_id, "parent_id": task_id}, {"$set": {"extra_project_ids": extras}})
     if moving:  # subtasks follow their parent; all get numbers in the new project, old keys keep working
         old_key = (await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0, "key": 1}) or {}).get("key")
         async def renumber(t):
@@ -1478,7 +1639,7 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
                 "status": sst["key"], "status_category": sst["category"], "custom_values": {}}})
             await renumber(sub)
     updated = await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
-    before = {**task, "assignee_ids": task_assignees(task), "tags": task.get("tags") or []}
+    before = {**task, "assignee_ids": task_assignees(task), "tags": task.get("tags") or [], "extra_project_ids": old_extras}
     for f in ACTIVITY_FIELDS:
         if f in updates and updates[f] != before.get(f):
             if f == "description":  # long text: record that it changed, not the text
@@ -1537,7 +1698,7 @@ async def remove_dependency(org_id: str, task_id: str, other_id: str, user: dict
         await log_activity(org_id, task, user["user_id"], "waiting_on_removed", text=(other or {}).get("title", "a deleted task"))
     return await db.tasks.find_one({"task_id": task_id}, {"_id": 0})
 
-COPY_FIELDS = ("project_id", "description", "priority", "type", "assignee_id", "assignee_ids",
+COPY_FIELDS = ("project_id", "extra_project_ids", "description", "priority", "type", "assignee_id", "assignee_ids",
                "sprint_id", "start_date", "due_date", "estimate_hours", "tags", "points", "custom_values")
 
 @api.post("/orgs/{org_id}/tasks/{task_id}/duplicate")
@@ -1743,6 +1904,7 @@ async def task_activity(org_id: str, task_id: str, user: dict = Depends(get_curr
 async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_current_user)):
     await require_not_guest(org_id, user)
     task = await require_task_access(org_id, task_id, user)
+    await require_main_project(org_id, task, user)
     # Subtasks go with their parent.
     subs = await db.tasks.find({"org_id": org_id, "parent_id": task_id}, {"_id": 0, "task_id": 1}).to_list(1000)
     ids = [task_id] + [t["task_id"] for t in subs]
@@ -1751,7 +1913,7 @@ async def delete_task(org_id: str, task_id: str, user: dict = Depends(get_curren
     # The task's history stays for the workspace log; no one is notified about a task that is gone.
     await db.task_activity.insert_one({
         "activity_id": new_id("act"), "org_id": org_id, "task_id": task_id,
-        "project_id": task.get("project_id"), "task_title": task.get("title"),
+        "project_id": task.get("project_id"), "extra_project_ids": task.get("extra_project_ids") or [], "task_title": task.get("title"),
         "user_id": user["user_id"], "action": "deleted", "count": len(subs), "created_at": now_utc().isoformat(),
     })
     await db.notifications.delete_many({"task_id": {"$in": ids}})
@@ -1771,7 +1933,7 @@ async def list_time_entries(org_id: str, task_id: Optional[str] = None, user: di
         await require_task_access(org_id, task_id, user)
         q["task_id"] = task_id
     elif allowed is not None:
-        tasks = await db.tasks.find({"org_id": org_id, "project_id": {"$in": allowed}}, {"_id": 0}).to_list(5000)
+        tasks = await db.tasks.find({"org_id": org_id} | in_projects(allowed), {"_id": 0}).to_list(5000)
         q["task_id"] = {"$in": [t["task_id"] for t in tasks]}
     return await db.time_entries.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
 
@@ -1809,10 +1971,10 @@ async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = 
         raise HTTPException(status_code=403, detail="No access to this project")
     tq = {"org_id": org_id}
     if project_id:
-        tq["project_id"] = project_id
+        tq |= in_projects([project_id])
     elif allowed is not None:
-        tq["project_id"] = {"$in": allowed}
-    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1})}
+        tq |= in_projects(allowed)
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1, "extra_project_ids": 1})}
     q = {"org_id": org_id, "date": {"$gte": start, "$lte": end}, "task_id": {"$in": list(tasks)}}
     if m["role"] == "member":
         q["user_id"] = user["user_id"]
@@ -1821,7 +1983,7 @@ async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = 
     entries = await db.time_entries.find(q, {"_id": 0}).sort([("date", 1), ("created_at", 1)]).to_list(20000)
     for e in entries:
         e["task_title"] = tasks[e["task_id"]]["title"]
-        e["project_id"] = tasks[e["task_id"]]["project_id"]
+        e["project_id"] = visible_project(tasks[e["task_id"]], allowed)
     return entries
 
 async def _own_entry(org_id: str, entry_id: str, user: dict) -> dict:
@@ -1863,6 +2025,8 @@ async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
     t = await db.active_timers.find_one_and_delete({"org_id": org_id, "user_id": user_id}, {"_id": 0})
     if not t:
         return None
+    # Double clicks used to start several timers at once; the copies cover the same time.
+    await db.active_timers.delete_many({"org_id": org_id, "user_id": user_id})
     started = datetime.fromisoformat(t["started_at"])
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
@@ -1907,8 +2071,10 @@ async def start_timer(org_id: str, request: Request, user: dict = Depends(get_cu
         "user_id": user["user_id"], "task_id": task_id,
         "started_at": now_utc().isoformat()
     }
-    await db.active_timers.insert_one(dict(doc))
-    doc.pop("_id", None)
+    try:  # one _id per person, so simultaneous starts cannot leave a second timer running
+        await db.active_timers.insert_one({**doc, "_id": f"{org_id}:{user['user_id']}"})
+    except DuplicateKeyError:
+        doc = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0}) or doc
     return {**doc, "stopped": stopped}
 
 @api.post("/orgs/{org_id}/timer/stop")
@@ -1932,11 +2098,11 @@ async def workspace_activity(org_id: str, user_id: Optional[str] = None, project
     allowed = await _get_accessible_project_ids(org_id, user["user_id"], m["role"])
     q = {"org_id": org_id}
     if allowed is not None:
-        q["project_id"] = {"$in": allowed}
+        q |= in_projects(allowed)
     if project_id:
         if allowed is not None and project_id not in allowed:
             raise HTTPException(status_code=403, detail="No access to this project")
-        q["project_id"] = project_id
+        q |= in_projects([project_id])
     if user_id:
         q["user_id"] = user_id
     if before:
@@ -1969,8 +2135,8 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
     projects = await db.projects.find({"org_id": org_id}, {"_id": 0}).to_list(500)
     project_map = {p["project_id"]: p for p in projects}
 
-    today_iso = now_utc().date().isoformat()
-    week_start = (now_utc().date() - timedelta(days=6)).isoformat()
+    today_iso = local_today().isoformat()  # entries are dated by the team's clock
+    week_start = (local_today() - timedelta(days=6)).isoformat()
 
     entries = await db.time_entries.find(
         {"org_id": org_id, "date": {"$gte": week_start}},
@@ -2410,8 +2576,8 @@ async def list_files(org_id: str, user: dict = Depends(get_current_user)):
     every = await db.docs.find({"org_id": org_id}, DOC_LIST_FIELDS).to_list(5000)
     by_id = {d["doc_id"]: d for d in every}
     docs = {d["doc_id"]: d for d in every if _doc_visible(d, by_id, m, allowed)}
-    tq = {"org_id": org_id} if allowed is None else {"org_id": org_id, "project_id": {"$in": allowed}}
-    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1, "number": 1})}
+    tq = {"org_id": org_id} if allowed is None else {"org_id": org_id} | in_projects(allowed)
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1, "extra_project_ids": 1, "number": 1})}
     keys = {p["project_id"]: p.get("key") async for p in db.projects.find({"org_id": org_id}, {"_id": 0, "project_id": 1, "key": 1})}
     rows = []
     async for a in db.attachments.find({"org_id": org_id}, {"_id": 0}).sort("created_at", -1).limit(5000):
@@ -2420,7 +2586,7 @@ async def list_files(org_id: str, user: dict = Depends(get_current_user)):
             key = keys.get(t["project_id"])
             src = {"type": "task", "id": t["task_id"], "title": t["title"],
                    "key": f"{key}-{t['number']}" if key and t.get("number") else None}
-            pid, url = t["project_id"], f"/orgs/{org_id}/tasks/{t['task_id']}/attachments/{a['attachment_id']}"
+            pid, url = visible_project(t, allowed), f"/orgs/{org_id}/tasks/{t['task_id']}/attachments/{a['attachment_id']}"
         elif a.get("doc_id") in docs:
             d = docs[a["doc_id"]]
             path, cur = [], by_id.get(d.get("parent_id"))
@@ -2676,7 +2842,7 @@ async def import_commit(org_id: str, file: UploadFile = File(...), source: str =
             raise HTTPException(status_code=400, detail="Give the new project a name and a key of letters and digits (max 10)")
         project = await create_project(org_id, ProjectCreate(name=name, key=key), user)
     plan = await _import_plan(org_id, user, raw, file.filename, source, _json_form(mapping) or None, project, _json_form(status_map))
-    await ensure_can_open(org_id, project["project_id"], [i for t in plan["tasks"] for i in t["assignee_ids"]], user)
+    await ensure_can_open(org_id, [project["project_id"]], [i for t in plan["tasks"] for i in t["assignee_ids"]], user)
     now = now_utc().isoformat()
     by_ref, created = {}, 0
     # Parents first, so subtasks can point at them; a subtask of a subtask becomes a top-level task.
@@ -2819,14 +2985,14 @@ async def my_assigned_comments(org_id: str, user: dict = Depends(get_current_use
                                       {"_id": 0}).sort("created_at", -1).to_list(200)
     tq = {"org_id": org_id, "task_id": {"$in": list({c["task_id"] for c in comments})}}
     if allowed is not None:
-        tq["project_id"] = {"$in": allowed}
-    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1})}
+        tq |= in_projects(allowed)
+    tasks = {t["task_id"]: t async for t in db.tasks.find(tq, {"_id": 0, "task_id": 1, "title": 1, "project_id": 1, "extra_project_ids": 1})}
     authors = {u["user_id"]: u async for u in db.users.find({"user_id": {"$in": list({c["author_id"] for c in comments})}}, {"_id": 0, "user_id": 1, "name": 1, "email": 1})}
     out = []
     for c in comments:
         if c["task_id"] in tasks:
             a = authors.get(c["author_id"], {})
-            out.append({**c, "task_title": tasks[c["task_id"]]["title"], "project_id": tasks[c["task_id"]]["project_id"],
+            out.append({**c, "task_title": tasks[c["task_id"]]["title"], "project_id": visible_project(tasks[c["task_id"]], allowed),
                         "author_name": a.get("name") or a.get("email")})
     return out
 
@@ -2860,7 +3026,7 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     if body.assignee_id and body.assignee_id not in members:
         raise HTTPException(status_code=400, detail="Assignee is not a workspace member")
     if body.assignee_id:
-        await ensure_can_open(org_id, task["project_id"], [body.assignee_id], user)
+        await ensure_can_open(org_id, task_projects(task), [body.assignee_id], user)
     mentions = list({m.lower() for m in MENTION_RE.findall(body.body)})
     mentioned_users = []
     if mentions:
@@ -2883,7 +3049,8 @@ async def create_comment(org_id: str, task_id: str, body: CommentCreate, user: d
     await notify(org_id, task, user["user_id"], {"action": "replied" if parent else "commented", "text": body.body[:140],
                                                  "mentions": [u for u in mentioned_users if u in members]}, tuple(extra))
     if body.assignee_id and body.assignee_id != user["user_id"]:
-        await notify(org_id, {"task_id": task_id, "title": task["title"], "project_id": task["project_id"]}, user["user_id"],
+        await notify(org_id, {"task_id": task_id, "title": task["title"], "project_id": task["project_id"],
+                              "extra_project_ids": task.get("extra_project_ids")}, user["user_id"],
                      {"action": "comment_assigned", "text": body.body[:140]}, (body.assignee_id,))
     doc["author_name"] = user.get("name") or user.get("email")
     doc["author_email"] = user.get("email")
@@ -2970,9 +3137,9 @@ async def leaderboard(org_id: str, user: dict = Depends(get_current_user),
 
     tq = {"org_id": org_id}
     if project_id:
-        tq["project_id"] = project_id
+        tq |= in_projects([project_id])
     elif allowed is not None:
-        tq["project_id"] = {"$in": allowed}
+        tq |= in_projects(allowed)
     tasks = await db.tasks.find(tq, {"_id": 0, "task_id": 1, "assignee_ids": 1, "assignee_id": 1, "priority": 1,
                                      "due_date": 1, "completed_at": 1, "status": 1, "status_category": 1}).to_list(20000)
     eq = {"org_id": org_id, "date": {"$gte": start_iso, "$lte": end_iso}}
@@ -3036,9 +3203,9 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         raise HTTPException(status_code=403, detail="No access to this project")
     tq = {"org_id": org_id}
     if project_id:
-        tq["project_id"] = project_id
+        tq |= in_projects([project_id])
     elif allowed is not None:
-        tq["project_id"] = {"$in": allowed}
+        tq |= in_projects(allowed)
     tasks = await db.tasks.find(tq, {"_id": 0}).to_list(5000)
     accessible_task_ids = [t["task_id"] for t in tasks]
     eq = {"org_id": org_id}
@@ -3419,7 +3586,7 @@ async def _spawn_recurring():
             guard += 1
             task_doc = {
                 "task_id": new_id("tsk"), "org_id": tpl["org_id"],
-                "project_id": src["project_id"], "title": src["title"],
+                "project_id": src["project_id"], "extra_project_ids": src.get("extra_project_ids") or [], "title": src["title"],
                 "description": src.get("description") or "", "status": first["key"], "status_category": first["category"],
                 "priority": src.get("priority") or "medium", "type": src.get("type") or "routine",
                 "points": src.get("points"), "custom_values": src.get("custom_values") or {},
@@ -3452,7 +3619,7 @@ async def _send_due_reminders():
         if is_done(t):
             continue
         action, when = days[t["due_date"]]
-        can_open = await project_people(t["org_id"], t["project_id"])
+        can_open = await project_people(t["org_id"], task_projects(t))
         for uid in task_assignees(t) or [t.get("created_by")]:
             if uid not in can_open:
                 continue
@@ -3705,7 +3872,7 @@ async def startup():
                                            {"$set": {"project_id": t["project_id"], "task_title": t["title"]}})
     # Seed admin
     admin_email = os.environ.get("ADMIN_EMAIL", "widiardhana@gmail.com")
-    admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@1234")
+    admin_password = os.environ.get("ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD)
     existing = await db.users.find_one({"email": admin_email})
     if not existing:
         user_id = new_id("user")

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ClockCounterClockwise, FileText, Plus, Trash, X, Folder, FolderOpen, FolderPlus, UploadSimple, Lock, DownloadSimple } from "@phosphor-icons/react";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
-import { personName } from "@/lib/tasks";
+import { inProject, personName } from "@/lib/tasks";
 import { DOC_TEMPLATES } from "@/content/docTemplates";
 import RichTextEditor from "@/components/RichTextEditor";
 import TaskAttachments, { FileIcon, IMAGE_TYPES, MAX_BYTES, fmtSize, openAttachment } from "@/components/TaskAttachments";
@@ -224,7 +224,7 @@ export default function Docs() {
   const placeOptions = [{ value: WORKSPACE, label: "Workspace (all members)" }, ...projects.map((p) => ({ value: p.project_id, label: p.name }))];
   const linked = doc ? tasks.filter((t) => (doc.task_ids || []).includes(t.task_id)) : [];
   const taskOptions = doc ? tasks
-    .filter((t) => !(doc.task_ids || []).includes(t.task_id) && (!doc.project_id || t.project_id === doc.project_id))
+    .filter((t) => !(doc.task_ids || []).includes(t.task_id) && (!doc.project_id || inProject(t, doc.project_id)))
     .map((t) => ({ value: t.task_id, label: t.title })) : [];
   const filterProject = projects.find((p) => p.project_id === projectFilter);
   const docMap = useMemo(() => Object.fromEntries(docs.map((d) => [d.doc_id, d])), [docs]);
