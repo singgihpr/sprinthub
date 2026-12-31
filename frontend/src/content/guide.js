@@ -222,7 +222,7 @@ export const GUIDE = [
     intro: "Pantau aktivitas tim di seluruh workspace.",
     steps: [
       "Team Activity: ringkasan task dan jam per anggota. \"Working on\" adalah timer yang sedang berjalan; Today, Week, dan Recent time hanya menghitung waktu yang sudah tersimpan.",
-      "Timer lebih dari 2 jam berwarna kuning (\"Running > 2h\"), lebih dari 5 jam merah (\"Running > 5h\"), dan berhenti otomatis setelah 6 jam. Klik Remind untuk mengirim notifikasi ke orangnya, paling banyak sekali per jam. \"Confirmed\" berarti dalam 2 jam terakhir orang itu menyatakan masih bekerja.",
+      "Timer lebih dari 2 jam berwarna kuning (\"Running > 2h\"), lebih dari 5 jam merah (\"Running > 5h\"), dan berhenti otomatis setelah 6 jam. Klik Remind untuk mengirim notifikasi dan email ke orangnya, paling banyak sekali per jam. \"Confirmed\" berarti dalam 2 jam terakhir orang itu menyatakan masih bekerja.",
       "Workload capacity: sisa beban minggu ini dibanding 40 jam, yaitu Estimate dikurangi waktu tercatat untuk task yang sedang aktif, jatuh tempo sampai hari Minggu, atau sudah lewat due date. Di atas 100% berarti kelebihan beban. Isi Estimate di panel task agar angkanya muncul; task dengan beberapa assignee dihitung penuh untuk setiap orang.",
       "Activity Log: semua perubahan task (siapa, apa, kapan), termasuk catatan waktu dan task yang sudah dihapus.",
       "Gunakan filter orang dan project untuk mempersempit log.",

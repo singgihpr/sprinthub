@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.37", date: "2026-12-31", title: "Remind juga mengirim email",
+    items: [
+      ["improved", "Team Activity: tombol \"Remind\" kini juga mengirim email, sehingga pengingat tetap sampai walau orangnya sedang tidak membuka SprintHub. Tetap paling banyak sekali per jam."],
+    ],
+  },
+  {
     version: "1.36", date: "2026-12-31", title: "Timer yang lupa dihentikan",
     items: [
       ["new", "Setelah timer berjalan 2 jam, muncul pertanyaan di header: masih mengerjakan task ini? Pilih \"Still working\", \"Stop now\", atau \"I stopped earlier…\" untuk menyimpan waktu hanya sampai jam Anda benar-benar berhenti."],

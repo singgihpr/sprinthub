@@ -207,7 +207,7 @@ export default function TeamActivity() {
                       {level !== "normal" && m.user_id !== user?.user_id && (
                         m.active_timer.unconfirmed ? (
                           <Button size="sm" variant="outline" className="h-8 gap-1.5 shrink-0" disabled={m.active_timer.reminded} onClick={() => remind(m)}
-                            title={m.active_timer.reminded ? "Reminded in the last hour" : "Ask if they are still working on this"} data-testid={`remind-${m.user_id}`}>
+                            title={m.active_timer.reminded ? "Reminded in the last hour" : "Ask by notification and email if they are still working on this"} data-testid={`remind-${m.user_id}`}>
                             <BellRinging size={14} /> {m.active_timer.reminded ? "Reminded" : "Remind"}
                           </Button>
                         ) : <span className="shrink-0 text-xs text-slate-600" title="They confirmed in the last 2 hours that they are still working on this">Confirmed</span>

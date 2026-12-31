@@ -2236,8 +2236,8 @@ def recently_reminded(t: dict) -> bool:
     return bool(t.get("reminded_at")) and now_utc() - parse_utc(t["reminded_at"]) < REMIND_EVERY
 
 @api.post("/orgs/{org_id}/timer/{user_id}/remind")
-async def remind_timer(org_id: str, user_id: str, user: dict = Depends(get_current_user)):
-    """A manager asks someone whether their long-running timer is still right."""
+async def remind_timer(org_id: str, user_id: str, background: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """A manager asks someone, in the app and by email, whether their long-running timer is still right."""
     m = await ensure_member(org_id, user["user_id"])
     if m["role"] not in ("owner", "admin", "manager"):
         raise HTTPException(status_code=403, detail="Requires admin or manager role")
@@ -2257,6 +2257,12 @@ async def remind_timer(org_id: str, user_id: str, user: dict = Depends(get_curre
     if not r.modified_count:
         raise HTTPException(status_code=409, detail="Already reminded in the last hour")
     await _notify_timer_owner(t, {"action": "timer_reminder"}, user["user_id"])
+    owner = await db.users.find_one({"user_id": user_id}, {"_id": 0, "email": 1, "name": 1})
+    task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 0, "title": 1})
+    if owner and task:
+        subject, html = _timer_reminder_email(name=owner.get("name") or "", sender=user.get("name") or user.get("email") or "Your manager",
+                                              title=task["title"], timer=t)
+        background.add_task(send_email, to=owner["email"], subject=subject, html=html)
     return {"ok": True}
 
 # ----------------------
@@ -3629,6 +3635,16 @@ def _reset_email(*, name: str, token: str) -> tuple:
                  f'Use the button below to choose a new one. The link works once and expires in 1 hour.</p>'
                  f'<p style="color:#475569;font-size:13px">If you did not ask for this, ignore this email; your password stays the same.</p>')
     return subject, _email_layout(EMAIL_FROM_NAME, body_line, _email_button(f"{APP_BASE_URL}/reset-password/{token}", "Choose a new password"))
+
+def _timer_reminder_email(*, name: str, sender: str, title: str, timer: dict) -> tuple:
+    """(subject, html) asking someone whether their running timer is still right."""
+    title = " ".join(title.split())  # a line break is not allowed in the subject
+    started = parse_utc(timer["started_at"]).astimezone(APP_TZ)
+    body_line = (f'<p style="color:#0F172A;font-size:15px">Hi {_esc(name or "there")}, <strong>{_esc(sender)}</strong> asked if you are still working on '
+                 f'<strong>{_esc(title)}</strong>. Your timer has been running since {started:%H:%M} and stops on its own at {started + TIMER_MAX:%H:%M}.</p>'
+                 f'<p style="color:#475569;font-size:13px">If you already stopped, open {_esc(EMAIL_FROM_NAME)} and choose “I stopped earlier…” '
+                 f'under the timer, so only the time you worked is saved.</p>')
+    return f"Are you still working on {title}?", _email_layout("Timer check", body_line, _email_button(f"{APP_BASE_URL}/tasks/{timer['task_id']}", "Open the task"))
 
 def _invite_email(*, name: str, inviter_name: str, org_name: str, token: Optional[str] = None) -> tuple:
     """Build (subject, html) for member-invite / added-to-org emails.

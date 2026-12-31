@@ -180,6 +180,14 @@ def test_long_timers(monkeypatch):
         await call("ann", "POST", f"{base}/confirm", 404)
 
         # Reminders: leads only, past 2 hours, once an hour, not right after "still working".
+        mails = []
+
+        async def send_email(**mail):
+            server._assert_safe_email(mail["subject"], mail["html"])
+            mails.append(mail)
+        monkeypatch.setattr(server, "send_email", send_email)
+        monkeypatch.setattr(server, "APP_BASE_URL", "https://app.test")
+        await db.tasks.update_one({"task_id": "t"}, {"$set": {"title": "<b>Fix</b>\nlogin"}})
         await call("mgr", "POST", f"{base}/ann/remind", 404)
         await timer("ann", hours=1)
         await call("mgr", "POST", f"{base}/ann/remind", 400)
@@ -190,6 +198,8 @@ def test_long_timers(monkeypatch):
         assert await row() == (True, True)
         await call("own", "POST", f"{base}/ann/remind", 409)
         assert [n["actor_id"] async for n in db.notifications.find({"user_id": "ann"})] == ["mgr"]
+        assert [(m["to"], m["subject"]) for m in mails] == [("ann@x.com", "Are you still working on <b>Fix</b> login?")]
+        assert "&lt;b&gt;Fix" in mails[0]["html"] and "https://app.test/tasks/t" in mails[0]["html"]
         assert (await call("ann", "POST", f"{base}/confirm"))["confirmed_at"]
         assert (await row())[0] is False
         await call("own", "POST", f"{base}/ann/remind", 400)
