@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { CaretDown, CaretRight } from "@phosphor-icons/react";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useOrg } from "@/context/OrgContext";
 import { Badge } from "@/components/ui/badge";
 import { AvatarStack } from "@/components/PeoplePicker";
@@ -41,7 +41,11 @@ export default function BoardView({ tasks, allTasks = tasks, projects, members, 
       toast.error(`“${projectMap[task.project_id]?.name || "This project"}” has no such status`);
       return;
     }
-    await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, { status });
+    try {
+      await api.patch(`/orgs/${currentOrg.org_id}/tasks/${task.task_id}`, { status });
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
     reload();
   };
 

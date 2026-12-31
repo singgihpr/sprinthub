@@ -12,6 +12,9 @@ export const api = axios.create({
 api.interceptors.request.use((config) => {
   const t = localStorage.getItem("access_token");
   if (t) config.headers.Authorization = `Bearer ${t}`;
+  // Have the server ask before a new status stops other people's timers. A resent request has its
+  // body as text, so it is not asked about again.
+  if (config.data?.status) config.params = { ...config.params, ask_timers: true };
   return config;
 });
 
@@ -23,6 +26,12 @@ api.interceptors.response.use((res) => {
     window.dispatchEvent(new Event("timer-changed"));
   }
   return res;
+}, (error) => {
+  const detail = error.response?.data?.detail;
+  if (detail?.code !== "timers_running") return Promise.reject(error);
+  if (window.confirm(detail.msg)) return api({ ...error.config, params: undefined });
+  error.response.data.detail = "Status not changed";
+  return Promise.reject(error);
 });
 
 export function formatApiErrorDetail(detail) {

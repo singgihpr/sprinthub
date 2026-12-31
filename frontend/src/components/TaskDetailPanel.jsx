@@ -272,7 +272,11 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
 
   const toggleSubtask = async (st) => {
     const to = firstStatus(project, isDone(st) ? "todo" : "done");
-    await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: to.key });
+    try {
+      await api.patch(`/orgs/${currentOrg.org_id}/tasks/${st.task_id}`, { status: to.key });
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
     onChanged?.();
   };
 

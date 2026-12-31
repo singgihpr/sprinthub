@@ -124,3 +124,29 @@ def test_done_stops_the_timers_on_that_task_only(monkeypatch):
         n = await db.notifications.find_one({"user_id": "ann", "activity.action": "timer_stopped"})
         assert n["activity"]["actor_name"] == "octocat"
     run(monkeypatch, scenario)
+
+
+def test_done_asks_before_stopping_someone_elses_timer(monkeypatch):
+    async def scenario(db, call):
+        at = datetime.now(timezone.utc).isoformat()
+        for tid, pid in (("t", "B"), ("c", "C")):
+            await db.tasks.insert_one({"task_id": tid, "org_id": ORG, "project_id": pid, "title": tid, "status": "todo", "assignee_ids": [], "logged_minutes": 0})
+        await db.active_timers.insert_many([{"org_id": ORG, "user_id": u, "task_id": t, "started_at": at} for u, t in (("ann", "t"), ("bob", "t"), ("cy", "c"))])
+        url, bulk = f"/orgs/{ORG}/tasks/t?ask_timers=true", f"/orgs/{ORG}/bulk/tasks?ask_timers=true"
+
+        async def unchanged():
+            return (await db.tasks.find_one({"task_id": "t"}))["status"] == "todo" and await db.active_timers.count_documents({}) == 3
+        r = await call("ann", "PATCH", url, 409, json={"status": "done"})
+        assert r["detail"] == {"code": "timers_running", "msg": "Bob is still timing this task. Mark as done and stop that timer?"}
+        r = await call("mgr", "PATCH", url, 409, json={"status": "done"})
+        assert r["detail"]["msg"] == "Ann and Bob are still timing this task. Mark as done and stop those timers?"
+        # Bulk: asks before changing anything, and never names people on tasks ann cannot open.
+        r = await call("ann", "POST", bulk, 409, json={"task_ids": ["t", "c"], "status": "done"})
+        assert "Bob is" in r["detail"]["msg"] and await unchanged()
+        r = await call("ann", "POST", bulk, json={"task_ids": ["c"], "status": "done"})
+        assert len(r["errors"]) == 1 and await unchanged()
+
+        await call("ann", "PATCH", url, json={"status": "review"})  # not a done status
+        await db.active_timers.delete_one({"user_id": "bob"})
+        assert (await call("ann", "PATCH", url, json={"status": "done"}))["status"] == "done"  # only her own timer
+    run(monkeypatch, scenario)

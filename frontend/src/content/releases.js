@@ -2,6 +2,12 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.35", date: "2026-12-31", title: "Konfirmasi sebelum menghentikan timer orang lain",
+    items: [
+      ["new", "Menandai task Done saat orang lain masih menjalankan timer di task itu kini meminta konfirmasi dan menyebutkan namanya. Pilih Cancel untuk membiarkan status dan timernya. Pada bulk edit, konfirmasinya muncul sekali untuk semua task terpilih."],
+    ],
+  },
+  {
     version: "1.34", date: "2026-12-31", title: "Timer berhenti otomatis saat task selesai",
     items: [
       ["fixed", "Mengubah status task menjadi Done kini menghentikan timer yang berjalan di task itu dan menyimpan waktunya, dari List, Board, panel, bulk edit, maupun GitHub/GitLab."],

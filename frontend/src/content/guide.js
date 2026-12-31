@@ -133,6 +133,7 @@ export const GUIDE = [
     steps: [
       "Klik ▶ pada task (di List atau panel) untuk memulai timer. Timer berjalan terlihat di header. Task yang masih To Do otomatis pindah ke In Progress (status aktif pertama project). Task yang sudah Done juga dibuka lagi ke status itu; untuk sekadar menambah waktu yang terlewat, isi waktu manual.",
       "Saat task diubah menjadi Done, semua timer di task itu berhenti dan waktunya tersimpan. Pilih task berikutnya dari menu timer di header. Timer di subtask-nya tetap berjalan.",
+      "Satu task punya satu status untuk semua assignee. Bila orang lain masih menjalankan timer di task yang Anda tandai Done, muncul konfirmasi dengan namanya; Cancel membatalkan perubahan. Bila bagian tiap orang berbeda, buat subtask per orang.",
       "Pindah cepat: klik timer (atau \"No active timer\") di header, lalu pilih task. Daftarnya berisi task berstatus aktif yang di-assign ke Anda. Hanya satu timer yang berjalan per orang; waktu task sebelumnya otomatis tersimpan.",
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",

@@ -1516,7 +1516,7 @@ def _error_text(e: Exception) -> str:
     return e.detail if isinstance(e, HTTPException) else "Could not update"
 
 @api.post("/orgs/{org_id}/bulk/tasks")
-async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depends(get_current_user)):
+async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depends(get_current_user), ask_timers: bool = False):
     """Apply one change to many tasks. Each task goes through update_task, so checks,
     activity and notifications are the same as editing it alone. Returns per-task errors."""
     await require_not_guest(org_id, user)
@@ -1525,6 +1525,18 @@ async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depe
         sprint = await db.sprints.find_one({"sprint_id": body.sprint_id, "org_id": org_id}, {"_id": 0})
         if not sprint:
             raise HTTPException(status_code=404, detail="Sprint not found")
+    if ask_timers and body.status is not None:  # ask once, before anything changes
+        finishing = []
+        for task_id in dict.fromkeys(body.task_ids):
+            try:
+                task = await require_task_access(org_id, task_id, user)
+            except HTTPException:
+                continue  # reported below
+            project = await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0})
+            st = pick_status(project, body.status)
+            if st["key"] == body.status and st["category"] == "done":
+                finishing.append(task)
+        await _ask_before_stopping_timers(org_id, finishing, user["user_id"])
     updated, errors, stopped = [], [], None
     for task_id in dict.fromkeys(body.task_ids):
         try:
@@ -1565,7 +1577,7 @@ async def bulk_delete_tasks(org_id: str, body: BulkTaskIds, user: dict = Depends
     return {"deleted": deleted, "errors": errors}
 
 @api.patch("/orgs/{org_id}/tasks/{task_id}")
-async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user)):
+async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = Depends(get_current_user), ask_timers: bool = False):
     await require_not_guest(org_id, user)
     task = await require_task_access(org_id, task_id, user)
     updates = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in TASK_NULLABLE}
@@ -1629,6 +1641,8 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     else:
         people = [i for i in people if i not in task_assignees(task)]
     await ensure_can_open(org_id, [main, *extras], people, user)
+    if ask_timers and updates.get("status_category") == "done":
+        await _ask_before_stopping_timers(org_id, [task], user["user_id"])
     result = await db.tasks.update_one({"task_id": task_id, "org_id": org_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -2068,6 +2082,19 @@ async def _finish_timer(org_id: str, user_id: str, task_id: Optional[str] = None
         await log_activity(org_id, task, user_id, "time_logged", quiet=True, minutes=minutes, date=entry["date"], text="Timer")
     entry.pop("_id", None)
     return entry
+
+async def _ask_before_stopping_timers(org_id: str, tasks: List[dict], user_id: str):
+    """409 naming the other people timing these tasks, so the app can ask before marking them done."""
+    ids = [t["task_id"] for t in tasks]
+    others = await db.active_timers.distinct("user_id", {"org_id": org_id, "task_id": {"$in": ids}, "user_id": {"$ne": user_id}})
+    if not others:
+        return
+    people = await db.users.find({"user_id": {"$in": others}}, {"_id": 0, "name": 1, "email": 1}).sort("name", 1).to_list(None)
+    names = [p.get("name") or p["email"] for p in people] or ["Someone"]
+    who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    what = "this task" if len(tasks) == 1 else "the selected tasks"
+    raise HTTPException(status_code=409, detail={"code": "timers_running", "msg": (
+        f"{who} {'is' if len(names) == 1 else 'are'} still timing {what}. Mark as done and stop {'that timer' if len(names) == 1 else 'those timers'}?")})
 
 async def _stop_task_timers(org_id: str, task: dict, actor_id: Optional[str], actor_name: Optional[str] = None) -> Optional[dict]:
     """A finished task stops everyone's timer on it. Others are told; returns the actor's own saved entry."""
