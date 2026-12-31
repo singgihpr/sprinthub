@@ -1,8 +1,10 @@
 import React, { useState } from "react";
+import { toast } from "sonner";
 import { CalendarBlank, Check, PencilSimple } from "@phosphor-icons/react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
+import { fmtEstimate, parseEstimate } from "@/lib/tasks";
 
 // Cells of the task List that are edited in place.
 
@@ -10,10 +12,10 @@ export const cellButton = "-mx-1.5 rounded-md px-1.5 py-1 text-left hover:bg-sla
 
 // Buttons that show on row hover float over the end of the cell, so they take no room while hidden.
 // Touch screens have no hover: there they are always shown, in the text flow.
-const hoverButton = "absolute top-1/2 -translate-y-1/2 bg-slate-50 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100";
+const hoverButton = "absolute top-1/2 -translate-y-1/2 bg-slate-50 opacity-0 focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100";
 
-// The title opens the task; the pencil next to it renames it. Enter or leaving the field saves, Esc cancels.
-export function TitleCell({ task, canEdit, onOpen, onSave }) {
+// The title opens the task; the pencil next to it renames it, and `actions` are more row buttons. Enter or leaving the field saves, Esc cancels.
+export function TitleCell({ task, canEdit, onOpen, onSave, actions }) {
   const [draft, setDraft] = useState(null); // null = not renaming
   const commit = () => {
     const title = draft.trim();
@@ -29,20 +31,23 @@ export function TitleCell({ task, canEdit, onOpen, onSave }) {
           if (e.key === "Escape") setDraft(null);
         }}
         aria-label="Task title" data-testid={`rename-input-${task.task_id}`}
-        className="w-[28rem] max-w-[70%] rounded-md border border-indigo-300 bg-card px-2 py-1 text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-200" />
+        className="w-full max-w-md rounded-md border border-indigo-300 bg-card px-2 py-1 text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-200" />
     );
   }
   return (
     <>
-      <button type="button" onClick={onOpen} className="text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${task.task_id}`}>
-        {task.title}
+      <button type="button" onClick={onOpen} title={task.title} className="min-w-0 text-left hover:text-indigo-600 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm" data-testid={`open-task-${task.task_id}`}>
+        <span className="line-clamp-2 break-words">{task.title}</span>
       </button>
-      {canEdit && (
-        <button type="button" onClick={() => setDraft(task.title)} title="Rename" aria-label={`Rename ${task.title}`} data-testid={`rename-task-${task.task_id}`}
-          className={`${hoverButton} right-1 rounded p-1 align-middle text-slate-400 hover:bg-slate-100 hover:text-indigo-600`}>
-          <PencilSimple size={13} />
-        </button>
-      )}
+      <span className={`${hoverButton} right-1 z-[1] flex items-center gap-0.5 rounded-md pl-1.5`}>
+        {canEdit && (
+          <button type="button" onClick={() => setDraft(task.title)} title="Rename" aria-label={`Rename ${task.title}`} data-testid={`rename-task-${task.task_id}`}
+            className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600">
+            <PencilSimple size={14} />
+          </button>
+        )}
+        {actions}
+      </span>
     </>
   );
 }
@@ -90,6 +95,30 @@ export function DateCell({ label, value, onSave, ...props }) {
         <Calendar mode="single" selected={selected} defaultMonth={selected} onSelect={(d) => (d ? pick(iso(d)) : setOpen(false))} />
       </PopoverContent>
     </Popover>
+  );
+}
+
+// Estimate in hours, typed as "4", "1.5" or "1h 30m". Enter or leaving the field saves, Esc cancels, empty clears.
+export function EstimateCell({ value, onSave, ...props }) {
+  const shown = fmtEstimate(value);
+  const commit = (e) => {
+    const text = e.target.value.trim();
+    if (text === shown) return;
+    const hours = parseEstimate(text);
+    if (hours === null) toast.error('Write the estimate in hours, like "4", "1.5" or "1h 30m"');
+    if (hours === null || hours === (value || 0)) { e.target.value = shown; return; }
+    onSave(hours);
+  };
+  return (
+    <input key={shown} defaultValue={shown} placeholder="—" onBlur={commit} onFocus={(e) => e.target.select()}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") e.currentTarget.value = shown;
+        if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); }
+      }}
+      title='Estimate in hours, e.g. "4", "1.5" or "1h 30m"'
+      className="-mx-1.5 w-[4.5rem] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-600 placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-300 focus:bg-card focus:outline-none focus:ring-2 focus:ring-indigo-200"
+      {...props} />
   );
 }
 

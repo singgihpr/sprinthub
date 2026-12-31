@@ -102,3 +102,20 @@ h1, h2, h3, h4, h5, h6, .font-display {
   transform: translateY(-2px);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
 }
+
+/* Task List: the header and each status section are separate cards that share the table's columns.
+   Borders sit on the cells because rows and row groups cannot have rounded corners. */
+.task-list { border-collapse: separate; border-spacing: 0; }
+.task-list thead th { @apply bg-slate-50 border-y border-slate-200; }
+.task-list .task-section > tr > td { @apply bg-card border-t border-slate-100; }
+.task-list .task-section > tr.group:hover > td { @apply bg-slate-50; }
+.task-list .task-section > tr:first-child > td { @apply border-slate-200; }
+.task-list .task-section > tr:last-child > td { @apply border-b border-b-slate-200; }
+.task-list thead th:first-child, .task-list .task-section > tr > td:first-child { @apply border-l border-l-slate-200; }
+.task-list thead th:last-child, .task-list .task-section > tr > td:last-child { @apply border-r border-r-slate-200; }
+.task-list thead th:first-child { @apply rounded-l-lg; }
+.task-list thead th:last-child { @apply rounded-r-lg; }
+.task-list .task-section > tr:first-child > td:first-child { @apply rounded-tl-lg; }
+.task-list .task-section > tr:first-child > td:last-child { @apply rounded-tr-lg; }
+.task-list .task-section > tr:last-child > td:first-child { @apply rounded-bl-lg; }
+.task-list .task-section > tr:last-child > td:last-child { @apply rounded-br-lg; }

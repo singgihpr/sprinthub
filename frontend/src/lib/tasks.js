@@ -157,6 +157,19 @@ export function parseDuration(text) {
 
 export const fmtDuration = (m) => `${Math.floor((m || 0) / 60)}h ${(m || 0) % 60}m`;
 
+// Estimates are kept in hours, so a plain number is hours here; otherwise as parseDuration. "" is 0, null = not understood.
+export function parseEstimate(text) {
+  const s = text.trim().replace(",", ".");
+  if (/^\d*\.?\d*$/.test(s) && s !== ".") return Math.round(Number(s) * 100) / 100;
+  const min = parseDuration(s);
+  return min === null ? null : Math.round((min / 60) * 100) / 100;
+}
+// 1.5 to "1h 30m", 4 to "4h", 0 to "".
+export function fmtEstimate(hours) {
+  const min = Math.round((hours || 0) * 60);
+  return [min >= 60 && `${Math.floor(min / 60)}h`, min % 60 && `${min % 60}m`].filter(Boolean).join(" ");
+}
+
 // Today in the browser's time zone, as YYYY-MM-DD.
 export const todayISO = () => new Date().toLocaleDateString("en-CA");
 

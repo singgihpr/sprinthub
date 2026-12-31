@@ -12,7 +12,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   House, ListChecks, FolderOpen, Users, UsersThree, ChartBar, Trophy, CaretUpDown, Plus,
-  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle, BookOpen,
+  SignOut, Buildings, Rocket, Pulse, ClockCounterClockwise, Timer, Target, MagnifyingGlass, Tray, Gear, UserCircle, List, X, Keyboard, Sun, Moon, Desktop, Question, Sparkle, BookOpen, SidebarSimple,
 } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import TaskTimer from "@/components/TaskTimer";
@@ -56,6 +56,10 @@ const NAV = [
   { to: "/help", label: "Help", icon: Question },
 ];
 
+// Sidebar width on desktop, in px. Narrower than SNAP it becomes a rail with only the icons.
+const SIDEBAR = { rail: 64, snap: 150, min: 200, normal: 256, max: 400 };
+const sidebarWidth = (w) => (w < SIDEBAR.snap ? SIDEBAR.rail : Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, Math.round(w))));
+
 export default function AppShell() {
   const { user, logout } = useAuth();
   const { orgs, currentOrg, switchOrg, createOrg } = useOrg();
@@ -66,6 +70,15 @@ export default function AppShell() {
   const [newOrgName, setNewOrgName] = useState("");
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on small screens
   const [searchOpen, setSearchOpen] = useState(false);
+  const [side, setSide] = useState(() => sidebarWidth(Number(localStorage.getItem("sidebar_width")) || SIDEBAR.normal));
+  const rail = side === SIDEBAR.rail;
+  const wide = useRef(rail ? SIDEBAR.normal : side); // the width to go back to from the rail
+  useEffect(() => { localStorage.setItem("sidebar_width", side); }, [side]);
+  const toggleRail = () => {
+    if (!rail) wide.current = side;
+    setSide(rail ? wide.current : SIDEBAR.rail);
+  };
+  const hideInRail = rail ? "md:hidden" : "";
   const [keysOpen, setKeysOpen] = useState(false);
   // "New" on Help until this version's release notes have been opened.
   const [releaseNew, setReleaseNew] = useState(() => localStorage.getItem(RELEASE_SEEN_KEY) !== LATEST_VERSION);
@@ -102,14 +115,15 @@ export default function AppShell() {
     <div className="min-h-screen flex bg-slate-50">
       {/* Sidebar: fixed drawer below md, stays in view from md up (only the menu scrolls) */}
       {navOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
-      <aside className={`w-64 bg-card border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:sticky md:z-10 md:h-dvh md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="p-4 border-b border-slate-200 flex items-center gap-1">
+      <aside style={{ "--sidebar": `${side}px` }} data-testid="sidebar" className={`w-64 md:w-[var(--sidebar)] bg-card border-r border-slate-200 flex flex-col shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:sticky md:z-10 md:h-dvh md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className={`p-4 ${rail ? "md:p-2" : ""} border-b border-slate-200 flex items-center gap-1`}>
           <div className="flex-1 min-w-0">
           <DropdownMenu open={orgMenuOpen} onOpenChange={setOrgMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 data-testid="org-switcher-btn"
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 transition-colors group"
+                title={rail ? currentOrg?.name : undefined}
+                className={`w-full flex items-center gap-3 px-3 ${rail ? "md:px-2" : ""} py-2.5 rounded-lg hover:bg-slate-50 transition-colors group`}
               >
                 <div className="w-8 h-8 rounded-md bg-indigo-600 text-white flex items-center justify-center text-sm font-semibold shrink-0 overflow-hidden">
                   {currentOrg?.logo ? (
@@ -118,11 +132,11 @@ export default function AppShell() {
                     (currentOrg?.name || "?").slice(0, 1).toUpperCase()
                   )}
                 </div>
-                <div className="flex-1 text-left min-w-0">
+                <div className={`flex-1 text-left min-w-0 ${hideInRail}`}>
                   <div className="text-sm font-semibold text-slate-900 truncate">{currentOrg?.name || "Select workspace"}</div>
                   <div className="text-xs text-slate-500 capitalize">{currentOrg?.role || "—"}</div>
                 </div>
-                <CaretUpDown size={16} className="text-slate-400 shrink-0" />
+                <CaretUpDown size={16} className={`text-slate-400 shrink-0 ${hideInRail}`} />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-64">
@@ -155,22 +169,26 @@ export default function AppShell() {
               key={it.to} to={it.to}
               onClick={() => setNavOpen(false)}
               data-testid={`nav-${it.to.slice(1)}`}
+              title={rail ? it.label : undefined} aria-label={it.label}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+                `relative flex items-center gap-3 px-3 ${rail ? "md:px-0 md:justify-center" : ""} py-2 rounded-md text-sm transition-colors ${
                   isActive ? "bg-indigo-50 text-indigo-700 font-medium" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`
               }
             >
-              <it.icon size={18} weight="duotone" />
-              {it.label}
+              <it.icon size={18} weight="duotone" className="shrink-0" />
+              <span className={`truncate ${hideInRail}`}>{it.label}</span>
               {it.to === "/help" && releaseNew && (
-                <span className="ml-auto rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white" data-testid="help-new-badge">New</span>
+                <>
+                  <span className={`ml-auto rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white ${hideInRail}`} data-testid="help-new-badge">New</span>
+                  {rail && <span className="hidden md:block absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-indigo-600" aria-hidden />}
+                </>
               )}
             </NavLink>
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-200">
+        <div className={`p-3 ${rail ? "md:p-2" : ""} border-t border-slate-200`}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button data-testid="user-menu-btn" className="w-full flex items-center gap-3 px-2 py-2 rounded-md hover:bg-slate-50">
@@ -178,7 +196,7 @@ export default function AppShell() {
                   <AvatarImage src={user?.picture} />
                   <AvatarFallback className="bg-slate-200 text-slate-700 text-xs">{initials}</AvatarFallback>
                 </Avatar>
-                <div className="text-left flex-1 min-w-0">
+                <div className={`text-left flex-1 min-w-0 ${hideInRail}`}>
                   <div className="text-sm font-medium text-slate-900 truncate">{user?.name || "User"}</div>
                   <div className="text-xs text-slate-500 truncate">{user?.email}</div>
                 </div>
@@ -211,6 +229,17 @@ export default function AppShell() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        <div role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabIndex={0} title="Drag to resize, double-click to collapse"
+          aria-valuenow={side} aria-valuemin={SIDEBAR.rail} aria-valuemax={SIDEBAR.max} data-testid="sidebar-resizer"
+          className="hidden md:block absolute inset-y-0 -right-1 w-2 cursor-col-resize touch-none select-none hover:bg-indigo-200 active:bg-indigo-300 focus-visible:outline-none focus-visible:bg-indigo-300"
+          onPointerDown={(e) => { if (!rail) wide.current = side; e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setSide(sidebarWidth(e.clientX)); }}
+          onDoubleClick={toggleRail}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") setSide(side <= SIDEBAR.min ? SIDEBAR.rail : sidebarWidth(side - 20));
+            else if (e.key === "ArrowRight") setSide(rail ? SIDEBAR.min : sidebarWidth(side + 20));
+            else if (e.key === "Enter") toggleRail();
+          }} />
       </aside>
 
       {/* Main */}
@@ -218,6 +247,10 @@ export default function AppShell() {
         <header className="h-16 bg-card/80 backdrop-blur-xl border-b border-slate-200 flex items-center justify-between md:justify-end gap-3 px-4 md:px-6 sticky top-0 z-10">
           <Button variant="ghost" size="sm" className="h-9 w-9 p-0 md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu" data-testid="mobile-menu-btn">
             <List size={20} />
+          </Button>
+          <Button variant="ghost" size="sm" className="hidden md:inline-flex h-9 w-9 p-0 text-slate-500" onClick={toggleRail} data-testid="sidebar-toggle"
+            aria-label={rail ? "Expand sidebar" : "Collapse sidebar"} title={rail ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!rail}>
+            <SidebarSimple size={20} />
           </Button>
           <button type="button" onClick={() => setSearchOpen(true)} data-testid="search-btn"
             className="flex items-center gap-2 h-9 rounded-md border border-slate-200 bg-card px-3 text-sm text-slate-500 hover:border-slate-300 md:mr-auto md:w-72">

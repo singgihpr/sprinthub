@@ -2,6 +2,17 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.33", date: "2026-12-31", title: "List lebih rapi dan lega, kolom Time / Estimate, dan sidebar yang bisa diatur",
+    items: [
+      ["new", "Lebar sidebar bisa diatur: geser tepi kanannya. Tombol di kiri kotak Search menciutkan sidebar menjadi ikon saja. Lebarnya diingat di browser Anda."],
+      ["new", "List: kolom Time / Estimate di kiri Due menampilkan waktu tercatat dan estimasi, misalnya \"2h / 4h\", dan merah bila sudah lewat estimasi. Klik estimasinya, ketik misalnya \"4\", \"1.5\", atau \"1h 30m\", lalu Enter. Bisa juga diisi di baris \"+ Add task\"."],
+      ["new", "List: pilih kolom yang tampil lewat tombol di ujung kanan judul tabel. Pilihannya diingat di browser Anda."],
+      ["improved", "List: tiap status kini menjadi kartu terpisah yang bisa dilipat. Section Done awalnya terlipat; klik judulnya untuk membuka."],
+      ["improved", "List: tombol Rename, Start timer, Open, dan Delete muncul saat kursor di atas baris, sehingga ruang untuk judul lebih luas. Di layar sentuh tombolnya selalu tampil."],
+      ["improved", "List: judul yang panjang kini rapi di samping checkbox, maksimal dua baris. Arahkan kursor ke judul untuk membaca lengkapnya."],
+    ],
+  },
+  {
     version: "1.32", date: "2026-12-31", title: "Pindah timer cepat dari header",
     items: [
       ["new", "Klik timer di header untuk melihat task In Progress milik Anda, lalu pilih satu untuk memindahkan timernya. Waktu task sebelumnya otomatis tersimpan. Bila belum ada timer, klik \"No active timer\" untuk memulai."],
