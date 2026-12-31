@@ -1,4 +1,5 @@
 import axios from "axios";
+import { toast } from "sonner";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
@@ -12,6 +13,16 @@ api.interceptors.request.use((config) => {
   const t = localStorage.getItem("access_token");
   if (t) config.headers.Authorization = `Bearer ${t}`;
   return config;
+});
+
+// Marking a task done, from any view, stops the timer running on it: say so and refresh the header.
+api.interceptors.response.use((res) => {
+  const stopped = res.data?.timer_stopped;
+  if (stopped) {
+    toast.success(`Timer stopped. ${Math.floor(stopped.minutes / 60)}h ${stopped.minutes % 60}m saved.`);
+    window.dispatchEvent(new Event("timer-changed"));
+  }
+  return res;
 });
 
 export function formatApiErrorDetail(detail) {

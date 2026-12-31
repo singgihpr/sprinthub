@@ -62,7 +62,8 @@ def test_start_moves_a_todo_task_to_active(monkeypatch):
         assert await start(project_id="B", status="todo") == "in_progress"
         assert await db.task_activity.count_documents({"action": "updated", "field": "status"}) == 1
         assert await start(status="review", status_category="active") == "review"
-        assert await start(status="done", status_category="done") == "done"
+        assert await start(status="done", status_category="done", completed_at="2026-01-01T00:00:00+00:00") == "in_progress"
+        assert (await db.tasks.find_one({"task_id": "t"}))["completed_at"] is None
     run(monkeypatch, scenario)
 
 
@@ -87,4 +88,39 @@ def test_timesheet_shows_running_timers(monkeypatch):
         assert await call("own", "GET", f"/orgs/{ORG}/timesheet?start={past}&end={past}&include_running=true") == []
         await call("ann", "POST", f"/orgs/{ORG}/timer/stop")
         assert await seen("ann") == [("ann", 5, False)]
+    run(monkeypatch, scenario)
+
+
+def test_done_stops_the_timers_on_that_task_only(monkeypatch):
+    async def scenario(db, call):
+        async def timers(**on):
+            await db.active_timers.delete_many({})
+            at = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+            await db.active_timers.insert_many([{"org_id": ORG, "user_id": u, "task_id": t, "started_at": at} for u, t in on.items()])
+
+        async def running():
+            return sorted([t["user_id"] async for t in db.active_timers.find({})])
+        for tid in ("t", "sub", "other"):
+            await db.tasks.insert_one({"task_id": tid, "org_id": ORG, "project_id": "B", "title": tid, "status": "in_progress", "status_category": "active",
+                                       "assignee_ids": [], "logged_minutes": 0, "parent_id": "t" if tid == "sub" else None})
+        url = f"/orgs/{ORG}/tasks/t"
+
+        await timers(ann="t", bob="t", mgr="sub", own="other")
+        assert "timer_stopped" not in await call("ann", "PATCH", url, json={"status": "review"})
+        assert await running() == ["ann", "bob", "mgr", "own"]
+        r = await call("ann", "PATCH", url, json={"status": "done"})
+        assert (r["timer_stopped"]["minutes"], r["logged_minutes"]) == (5, 10)
+        assert await running() == ["mgr", "own"]
+        told = [(n["user_id"], n["activity"]["minutes"], n["actor_id"]) async for n in db.notifications.find({"activity.action": "timer_stopped"})]
+        assert told == [("bob", 5, "ann")]
+
+        await timers(ann="other", bob="t")  # bulk edit, by someone timing one of the tasks
+        r = await call("ann", "POST", f"/orgs/{ORG}/bulk/tasks", json={"task_ids": ["t", "other"], "status": "done"})
+        assert (r["errors"], r["timer_stopped"]["task_id"], await running()) == ([], "other", [])
+
+        await timers(ann="sub")  # GitHub/GitLab
+        await server._set_status_by_integration(ORG, await db.tasks.find_one({"task_id": "sub"}, {"_id": 0}), "done", "octocat")
+        assert await running() == []
+        n = await db.notifications.find_one({"user_id": "ann", "activity.action": "timer_stopped"})
+        assert n["activity"]["actor_name"] == "octocat"
     run(monkeypatch, scenario)

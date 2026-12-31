@@ -101,6 +101,7 @@ export function describeActivity(a, maps = {}) {
     case "due_soon": return `Due ${a.when} (${a.due})`;
     case "overdue": return `Overdue since ${a.due}`;
     case "time_logged": return `logged ${fmtDuration(a.minutes)} on ${a.date}${a.text && a.text !== "Timer" ? ` (${q(a.text)})` : a.text === "Timer" ? " with the timer" : ""}`;
+    case "timer_stopped": return `finished this task, so your timer stopped. ${fmtDuration(a.minutes)} saved`;
     case "time_deleted": return `deleted ${fmtDuration(a.minutes)} logged on ${a.date}${a.owner_id && a.owner_id !== a.user_id ? ` by ${personName(memberMap[a.owner_id])}` : ""}`;
     case "time_updated": {
       const parts = Object.keys(a.new || {}).map((k) => k === "minutes" ? `time from ${fmtDuration(a.old[k])} to ${fmtDuration(a.new[k])}`

@@ -1525,7 +1525,7 @@ async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depe
         sprint = await db.sprints.find_one({"sprint_id": body.sprint_id, "org_id": org_id}, {"_id": 0})
         if not sprint:
             raise HTTPException(status_code=404, detail="Sprint not found")
-    updated, errors = [], []
+    updated, errors, stopped = [], [], None
     for task_id in dict.fromkeys(body.task_ids):
         try:
             task = await require_task_access(org_id, task_id, user)
@@ -1544,11 +1544,12 @@ async def bulk_update_tasks(org_id: str, body: BulkTaskUpdate, user: dict = Depe
                 ids = [i for i in task_assignees(task) if i not in body.remove_assignee_ids]
                 changes["assignee_ids"] = ids + [i for i in body.add_assignee_ids if i not in ids]
             if changes:
-                await update_task(org_id, task_id, TaskUpdate(**changes), user)
+                result = await update_task(org_id, task_id, TaskUpdate(**changes), user)
+                stopped = result.get("timer_stopped") or stopped
             updated.append(task_id)
         except Exception as e:  # report and go on with the other tasks
             errors.append({"task_id": task_id, "detail": _error_text(e)})
-    return {"updated": updated, "errors": errors}
+    return {"updated": updated, "errors": errors, "timer_stopped": stopped}
 
 @api.post("/orgs/{org_id}/bulk/tasks/delete")
 async def bulk_delete_tasks(org_id: str, body: BulkTaskIds, user: dict = Depends(get_current_user)):
@@ -1660,6 +1661,9 @@ async def update_task(org_id: str, task_id: str, body: TaskUpdate, user: dict = 
     for fid, v in custom_changes.items():
         if v != (task.get("custom_values") or {}).get(fid):
             await log_activity(org_id, updated, user["user_id"], "custom_field_updated", text=names.get(fid, fid), new=v)
+    if updates.get("status_category") == "done":
+        stopped = await _stop_task_timers(org_id, updated, user["user_id"])
+        updated = {**await db.tasks.find_one({"task_id": task_id}, {"_id": 0}), "timer_stopped": stopped}  # with the time just saved
     return updated
 
 @api.post("/orgs/{org_id}/tasks/{task_id}/watch")
@@ -2047,13 +2051,14 @@ def timer_entry(t: dict) -> dict:
         "created_at": now_utc().isoformat()
     }
 
-async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
-    """Stop the user's running timer and save its time as an entry."""
-    t = await db.active_timers.find_one_and_delete({"org_id": org_id, "user_id": user_id}, {"_id": 0})
+async def _finish_timer(org_id: str, user_id: str, task_id: Optional[str] = None) -> Optional[dict]:
+    """Stop the user's running timer (only if it is on task_id, when given) and save its time as an entry."""
+    q = {"org_id": org_id, "user_id": user_id, **({"task_id": task_id} if task_id else {})}
+    t = await db.active_timers.find_one_and_delete(q, {"_id": 0})
     if not t:
         return None
     # Double clicks used to start several timers at once; the copies cover the same time.
-    await db.active_timers.delete_many({"org_id": org_id, "user_id": user_id})
+    await db.active_timers.delete_many(q)
     entry = timer_entry(t)
     minutes = entry["minutes"]
     task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 0})
@@ -2064,6 +2069,22 @@ async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
     entry.pop("_id", None)
     return entry
 
+async def _stop_task_timers(org_id: str, task: dict, actor_id: Optional[str], actor_name: Optional[str] = None) -> Optional[dict]:
+    """A finished task stops everyone's timer on it. Others are told; returns the actor's own saved entry."""
+    mine = None
+    for uid in await db.active_timers.distinct("user_id", {"org_id": org_id, "task_id": task["task_id"]}):
+        entry = await _finish_timer(org_id, uid, task["task_id"])
+        if entry and uid == actor_id:
+            mine = entry
+        elif entry:
+            await db.notifications.insert_one({
+                "notification_id": new_id("ntf"), "org_id": org_id, "user_id": uid, "actor_id": actor_id,
+                "task_id": task["task_id"], "task_title": task.get("title"), "kind": "update", "read": False,
+                "activity": {"action": "timer_stopped", "minutes": entry["minutes"], **({"actor_name": actor_name} if actor_name else {})},
+                "created_at": now_utc().isoformat(),
+            })
+    return mine
+
 # active timer
 @api.get("/orgs/{org_id}/timer")
 async def get_timer(org_id: str, user: dict = Depends(get_current_user)):
@@ -2072,8 +2093,8 @@ async def get_timer(org_id: str, user: dict = Depends(get_current_user)):
     return t or {}
 
 async def _begin_task(org_id: str, task: dict, user_id: str):
-    """Working on a task that is not started moves it to its project's first active status."""
-    if status_category(task) != "todo":
+    """Working on a task that is not started, or was done, moves it to its project's first active status."""
+    if status_category(task) == "active":
         return
     st = pick_status(await db.projects.find_one({"project_id": task["project_id"]}, {"_id": 0}), None, "active")
     if st["category"] != "active":  # the project has no active status
@@ -3732,6 +3753,8 @@ async def _set_status_by_integration(org_id: str, task: dict, category: str, act
                "completed_at": now_utc().isoformat() if st["category"] == "done" else None}
     await db.tasks.update_one({"task_id": task["task_id"]}, {"$set": changes})
     await log_activity(org_id, {**task, **changes}, None, "updated", field="status", old=task.get("status"), new=st["key"], actor_name=actor)
+    if st["category"] == "done":
+        await _stop_task_timers(org_id, task, None, actor)
 
 async def _link(org_id: str, keys, actor: str, **link):
     """Store a link on every task named in `keys`; returns the tasks."""

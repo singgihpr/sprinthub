@@ -155,7 +155,7 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
     pending.current += 1;
     queue.current = queue.current
       .then(() => api.patch(base, fields))
-      .then(({ data }) => { if (pending.current === 1) setT(data); })
+      .then(({ data }) => { if (pending.current === 1) setT(data); if (data.timer_stopped) loadEntries(); })
       .catch((e) => toast.error(formatApiErrorDetail(e.response?.data?.detail)))
       .finally(() => {
         pending.current -= 1;

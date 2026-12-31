@@ -131,7 +131,8 @@ export const GUIDE = [
     id: "time", title: "Time tracking dan Timesheet", path: "/timesheet", roles: STAFF,
     intro: "Catat waktu kerja per task dan lihat rekapnya.",
     steps: [
-      "Klik ▶ pada task (di List atau panel) untuk memulai timer. Timer berjalan terlihat di header. Task yang masih To Do otomatis pindah ke In Progress (status aktif pertama project); task yang sudah Done tidak berubah.",
+      "Klik ▶ pada task (di List atau panel) untuk memulai timer. Timer berjalan terlihat di header. Task yang masih To Do otomatis pindah ke In Progress (status aktif pertama project). Task yang sudah Done juga dibuka lagi ke status itu; untuk sekadar menambah waktu yang terlewat, isi waktu manual.",
+      "Saat task diubah menjadi Done, semua timer di task itu berhenti dan waktunya tersimpan. Pilih task berikutnya dari menu timer di header. Timer di subtask-nya tetap berjalan.",
       "Pindah cepat: klik timer (atau \"No active timer\") di header, lalu pilih task. Daftarnya berisi task berstatus aktif yang di-assign ke Anda. Hanya satu timer yang berjalan per orang; waktu task sebelumnya otomatis tersimpan.",
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",

@@ -2,6 +2,14 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.34", date: "2026-12-31", title: "Timer berhenti otomatis saat task selesai",
+    items: [
+      ["fixed", "Mengubah status task menjadi Done kini menghentikan timer yang berjalan di task itu dan menyimpan waktunya, dari List, Board, panel, bulk edit, maupun GitHub/GitLab."],
+      ["new", "Bila orang lain menyelesaikan task yang sedang Anda kerjakan, timer Anda berhenti, waktunya tersimpan, dan Anda mendapat notifikasi."],
+      ["improved", "Memulai timer di task yang sudah Done membukanya lagi ke In Progress (status aktif pertama project)."],
+    ],
+  },
+  {
     version: "1.33", date: "2026-12-31", title: "List lebih rapi dan lega, kolom Time / Estimate, dan sidebar yang bisa diatur",
     items: [
       ["new", "Lebar sidebar bisa diatur: geser tepi kanannya. Tombol di kiri kotak Search menciutkan sidebar menjadi ikon saja. Lebarnya diingat di browser Anda."],

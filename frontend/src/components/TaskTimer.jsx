@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -66,16 +66,20 @@ export default function TaskTimer() {
   const [task, setTask] = useState(null);
   const [elapsed, setElapsed] = useState(0);
 
+  const shownTask = useRef(null); // id of the task whose title is loaded
+
   const refresh = async () => {
     if (!currentOrg) return;
     try {
       const { data } = await api.get(`/orgs/${currentOrg.org_id}/timer`);
       if (data && data.task_id) {
         setTimer(data);
+        if (shownTask.current === data.task_id) return;
         const tasks = await api.get(`/orgs/${currentOrg.org_id}/tasks`);
         setTask(tasks.data.find((t) => t.task_id === data.task_id) || null);
+        shownTask.current = data.task_id;
       } else {
-        setTimer(null); setTask(null);
+        setTimer(null); setTask(null); shownTask.current = null;
       }
     } catch { /* ignore */ }
   };
@@ -93,12 +97,17 @@ export default function TaskTimer() {
   useEffect(() => {
     const handler = () => refresh();
     window.addEventListener("timer-changed", handler);
-    return () => window.removeEventListener("timer-changed", handler);
+    const every = setInterval(handler, 30000); // someone else may finish the task, which stops this timer
+    return () => { window.removeEventListener("timer-changed", handler); clearInterval(every); };
   }, [currentOrg]);
 
   const stop = async () => {
-    await api.post(`/orgs/${currentOrg.org_id}/timer/stop`);
-    setTimer(null); setTask(null); setElapsed(0);
+    try {
+      await api.post(`/orgs/${currentOrg.org_id}/timer/stop`);
+    } catch (e) {
+      if (e.response?.status !== 404) { toast.error(formatApiErrorDetail(e.response?.data?.detail)); return; } // 404: already stopped
+    }
+    setTimer(null); setTask(null); setElapsed(0); shownTask.current = null;
     window.dispatchEvent(new Event("data-changed"));
   };
 
