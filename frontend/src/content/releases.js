@@ -2,6 +2,15 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.36", date: "2026-12-31", title: "Timer yang lupa dihentikan",
+    items: [
+      ["new", "Setelah timer berjalan 2 jam, muncul pertanyaan di header: masih mengerjakan task ini? Pilih \"Still working\", \"Stop now\", atau \"I stopped earlier…\" untuk menyimpan waktu hanya sampai jam Anda benar-benar berhenti."],
+      ["new", "Timer yang mencapai 6 jam berhenti otomatis dan 6 jam tersimpan. Anda mendapat notifikasi, dan waktunya bertanda \"Check time\" di panel task dan Timesheet sampai Anda memeriksanya."],
+      ["new", "Team Activity: Owner, Admin, dan Manager bisa klik \"Remind\" pada timer yang berjalan lebih dari 2 jam untuk mengingatkan orangnya."],
+      ["improved", "Team Activity: \"Idle > 2h\" menjadi \"Running > 2h\", karena timer yang lama belum tentu idle. Warnanya kuning setelah 2 jam dan merah setelah 5 jam."],
+    ],
+  },
+  {
     version: "1.35", date: "2026-12-31", title: "Konfirmasi sebelum menghentikan timer orang lain",
     items: [
       ["new", "Menandai task Done saat orang lain masih menjalankan timer di task itu kini meminta konfirmasi dan menyebutkan namanya. Pilih Cancel untuk membiarkan status dan timernya. Pada bulk edit, konfirmasinya muncul sekali untuk semua task terpilih."],

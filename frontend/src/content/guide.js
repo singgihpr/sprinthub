@@ -136,6 +136,8 @@ export const GUIDE = [
       "Satu task punya satu status untuk semua assignee. Bila orang lain masih menjalankan timer di task yang Anda tandai Done, muncul konfirmasi dengan namanya; Cancel membatalkan perubahan. Bila bagian tiap orang berbeda, buat subtask per orang.",
       "Pindah cepat: klik timer (atau \"No active timer\") di header, lalu pilih task. Daftarnya berisi task berstatus aktif yang di-assign ke Anda. Hanya satu timer yang berjalan per orang; waktu task sebelumnya otomatis tersimpan.",
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
+      "Setelah timer berjalan 2 jam, header menanyakan apakah Anda masih mengerjakannya. \"Still working\" melanjutkan timer dan bertanya lagi 2 jam kemudian. \"Stop now\" menyimpan semua waktunya. \"I stopped earlier…\" menyimpan waktu sampai jam yang Anda isi.",
+      "Timer berhenti otomatis setelah 6 jam, juga bila Anda memilih \"Still working\"; mulai lagi bila masih bekerja. Waktu 6 jam tersimpan dengan tanda \"Check time\". Di panel task, edit waktunya, atau klik Save tanpa mengubahnya bila sudah benar, agar tandanya hilang.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",
       "Edit atau hapus catatan waktu milik Anda dari panel task.",
       "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih. Timer yang masih berjalan ikut dihitung dengan tanda \"Running\", dan baru tersimpan setelah dihentikan. Di Export CSV, catatannya \"Timer still running\". Laporan Analytics hanya menghitung waktu yang sudah tersimpan.",
@@ -220,6 +222,7 @@ export const GUIDE = [
     intro: "Pantau aktivitas tim di seluruh workspace.",
     steps: [
       "Team Activity: ringkasan task dan jam per anggota. \"Working on\" adalah timer yang sedang berjalan; Today, Week, dan Recent time hanya menghitung waktu yang sudah tersimpan.",
+      "Timer lebih dari 2 jam berwarna kuning (\"Running > 2h\"), lebih dari 5 jam merah (\"Running > 5h\"), dan berhenti otomatis setelah 6 jam. Klik Remind untuk mengirim notifikasi ke orangnya, paling banyak sekali per jam. \"Confirmed\" berarti dalam 2 jam terakhir orang itu menyatakan masih bekerja.",
       "Workload capacity: sisa beban minggu ini dibanding 40 jam, yaitu Estimate dikurangi waktu tercatat untuk task yang sedang aktif, jatuh tempo sampai hari Minggu, atau sudah lewat due date. Di atas 100% berarti kelebihan beban. Isi Estimate di panel task agar angkanya muncul; task dengan beberapa assignee dihitung penuh untuk setiap orang.",
       "Activity Log: semua perubahan task (siapa, apa, kapan), termasuk catatan waktu dan task yang sudah dihapus.",
       "Gunakan filter orang dan project untuk mempersempit log.",

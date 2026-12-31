@@ -150,3 +150,65 @@ def test_done_asks_before_stopping_someone_elses_timer(monkeypatch):
         await db.active_timers.delete_one({"user_id": "bob"})
         assert (await call("ann", "PATCH", url, json={"status": "done"}))["status"] == "done"  # only her own timer
     run(monkeypatch, scenario)
+
+
+def test_long_timers(monkeypatch):
+    async def scenario(db, call):
+        base = f"/orgs/{ORG}/timer"
+        await add_task(db, "t")
+
+        async def timer(who, **ago):
+            at = datetime.now(timezone.utc) - timedelta(**ago)
+            await db.active_timers.delete_many({"user_id": who})
+            await db.active_timers.insert_one({"org_id": ORG, "user_id": who, "task_id": "t", "started_at": at.isoformat()})
+            return at
+
+        async def row():
+            rows = (await call("mgr", "GET", f"/orgs/{ORG}/team-activity"))["members"]
+            t = next(m for m in rows if m["user_id"] == "ann")["active_timer"]
+            return t["unconfirmed"], t["reminded"]
+
+        # Stopped earlier: only the time up to then is saved.
+        at = await timer("ann", hours=4)
+        for bad in (at - timedelta(minutes=1), datetime.now(timezone.utc) + timedelta(minutes=5)):
+            await call("ann", "POST", f"{base}/stop", 400, json={"stopped_at": bad.isoformat()})
+        await call("ann", "POST", f"{base}/stop", 422, json={"stopped_at": "2026-01-01T10:00:00"})  # no time zone
+        assert await db.active_timers.count_documents({}) == 1
+        e = await call("ann", "POST", f"{base}/stop", json={"stopped_at": (at + timedelta(minutes=90)).isoformat()})
+        assert (e["minutes"], e.get("needs_review")) == (90, None)
+        await call("ann", "POST", f"{base}/stop", 404, json={"stopped_at": at.isoformat()})
+        await call("ann", "POST", f"{base}/confirm", 404)
+
+        # Reminders: leads only, past 2 hours, once an hour, not right after "still working".
+        await call("mgr", "POST", f"{base}/ann/remind", 404)
+        await timer("ann", hours=1)
+        await call("mgr", "POST", f"{base}/ann/remind", 400)
+        await timer("ann", hours=3)
+        await call("bob", "POST", f"{base}/ann/remind", 403)
+        assert await row() == (True, False)
+        await call("mgr", "POST", f"{base}/ann/remind")
+        assert await row() == (True, True)
+        await call("own", "POST", f"{base}/ann/remind", 409)
+        assert [n["actor_id"] async for n in db.notifications.find({"user_id": "ann"})] == ["mgr"]
+        assert (await call("ann", "POST", f"{base}/confirm"))["confirmed_at"]
+        assert (await row())[0] is False
+        await call("own", "POST", f"{base}/ann/remind", 400)
+        await timer("mgr", hours=3)
+        await call("mgr", "POST", f"{base}/mgr/remind", 400)
+
+        # The 6-hour limit, however late the check runs; a "still working" does not extend it.
+        await db.tasks.update_one({"task_id": "t"}, {"$set": {"logged_minutes": 0}})
+        await timer("ann", hours=60)
+        await call("ann", "POST", f"{base}/confirm")
+        await timer("bob", hours=5, minutes=59)
+        await server._stop_overdue_timers()
+        await server._stop_overdue_timers()
+        assert sorted([t["user_id"] async for t in db.active_timers.find({})]) == ["bob", "mgr"]
+        saved = [x async for x in db.time_entries.find({"needs_review": True})]
+        assert [(x["user_id"], x["minutes"]) for x in saved] == [("ann", 360)]
+        assert (await db.tasks.find_one({"task_id": "t"}))["logged_minutes"] == 360
+        assert await db.notifications.count_documents({"user_id": "ann", "activity.action": "timer_auto_stopped"}) == 1
+        # Saving the entry unchanged is the check.
+        r = await call("ann", "PATCH", f"/orgs/{ORG}/time-entries/{saved[0]['entry_id']}", json={"minutes": 360})
+        assert "needs_review" not in r and await db.time_entries.count_documents({"needs_review": True}) == 0
+    run(monkeypatch, scenario)

@@ -594,6 +594,10 @@ export function TaskDetail({ task, allTasks = [], navList = [], onOpenTask, onCl
                     <li key={e.entry_id} className="group flex items-center gap-3 px-3 py-2 text-sm">
                       <Avatar className="h-6 w-6"><AvatarImage src={m?.picture} /><AvatarFallback className="text-[10px] bg-indigo-100 text-indigo-700">{initials(m)}</AvatarFallback></Avatar>
                       <span className="text-slate-700 truncate flex-1">{m?.name || m?.email || "Unknown"}{e.note ? <span className="text-slate-500"> · {e.note}</span> : null}</span>
+                      {e.needs_review && (
+                        <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800" data-testid={`entry-review-${e.entry_id}`}
+                          title="This timer stopped on its own at the 6-hour limit. Edit the time, or save it unchanged if it is right.">Check time</span>
+                      )}
                       <span className="text-slate-500 shrink-0">{e.date}</span>
                       <span className="font-medium text-slate-900 w-16 text-right shrink-0">{fmtMin(e.minutes)}</span>
                       {canChangeEntry(e) && (

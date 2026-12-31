@@ -102,6 +102,8 @@ export function describeActivity(a, maps = {}) {
     case "overdue": return `Overdue since ${a.due}`;
     case "time_logged": return `logged ${fmtDuration(a.minutes)} on ${a.date}${a.text && a.text !== "Timer" ? ` (${q(a.text)})` : a.text === "Timer" ? " with the timer" : ""}`;
     case "timer_stopped": return `finished this task, so your timer stopped. ${fmtDuration(a.minutes)} saved`;
+    case "timer_auto_stopped": return `Your timer reached the ${TIMER_MAX / 3600}-hour limit and stopped. ${fmtDuration(a.minutes)} saved: check that time in the task`;
+    case "timer_reminder": return "asked if you are still working on this. Your timer is still running";
     case "time_deleted": return `deleted ${fmtDuration(a.minutes)} logged on ${a.date}${a.owner_id && a.owner_id !== a.user_id ? ` by ${personName(memberMap[a.owner_id])}` : ""}`;
     case "time_updated": {
       const parts = Object.keys(a.new || {}).map((k) => k === "minutes" ? `time from ${fmtDuration(a.old[k])} to ${fmtDuration(a.new[k])}`
@@ -173,6 +175,11 @@ export function fmtEstimate(hours) {
 
 // Today in the browser's time zone, as YYYY-MM-DD.
 export const todayISO = () => new Date().toLocaleDateString("en-CA");
+
+// Timer limits in seconds; backend/server.py enforces the first and the last.
+export const TIMER_ASK = 2 * 3600;    // ask "still working?" this long after the start or the last yes
+export const TIMER_ALERT = 5 * 3600;  // red in Team Activity
+export const TIMER_MAX = 6 * 3600;    // the server stops the timer
 
 // Toast after starting a timer that replaced one still running.
 export const timerSwitchedMessage = (data) =>

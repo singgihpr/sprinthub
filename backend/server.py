@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, FileResponse, RedirectResponse, Resp
 import test_scenarios
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, ConfigDict, Field, EmailStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, EmailStr
 from PIL import Image
 from io import BytesIO
 from email.message import EmailMessage
@@ -2034,6 +2034,8 @@ async def update_time_entry(org_id: str, entry_id: str, body: TimeEntryUpdate, u
     e = await _own_entry(org_id, entry_id, user)
     task = e.pop("_task")
     changes = {k: v for k, v in body.model_dump(exclude_none=True).items() if v != e.get(k)}
+    if e.pop("needs_review", None):  # saving it, changed or not, is the check
+        await db.time_entries.update_one({"entry_id": entry_id}, {"$unset": {"needs_review": ""}})
     if changes:
         await db.time_entries.update_one({"entry_id": entry_id}, {"$set": changes})
         if "minutes" in changes:
@@ -2052,28 +2054,41 @@ async def delete_time_entry(org_id: str, entry_id: str, user: dict = Depends(get
                        minutes=e["minutes"], date=e["date"], owner_id=e["user_id"])
     return {"ok": True}
 
-def timer_entry(t: dict) -> dict:
-    """The time entry a running timer makes when it stops now."""
-    started = datetime.fromisoformat(t["started_at"])
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
+# frontend/src/lib/tasks.js repeats these limits.
+TIMER_ASK = timedelta(hours=2)   # the app asks "still working?" this long after the start or the last yes
+TIMER_MAX = timedelta(hours=6)   # a timer stops on its own here
+REMIND_EVERY = timedelta(hours=1)
+
+def parse_utc(iso: str) -> datetime:
+    at = datetime.fromisoformat(iso)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+def timer_entry(t: dict, until: Optional[datetime] = None) -> dict:
+    """The time entry a running timer makes when it stops now, or when it stopped at `until`.
+    Never longer than TIMER_MAX; an entry that reaches it is marked for its owner to check."""
+    started = parse_utc(t["started_at"])
+    ran = (until or now_utc()) - started
     return {
         "entry_id": new_id("te"), "org_id": t["org_id"],
         "task_id": t["task_id"], "user_id": t["user_id"],
-        "minutes": max(1, int((now_utc() - started).total_seconds() // 60)), "note": "Timer",
+        "minutes": max(1, int(min(ran, TIMER_MAX).total_seconds() // 60)), "note": "Timer",
         "date": started.astimezone(APP_TZ).date().isoformat(),
-        "created_at": now_utc().isoformat()
+        "created_at": now_utc().isoformat(),
+        **({"needs_review": True} if ran >= TIMER_MAX else {}),
     }
 
-async def _finish_timer(org_id: str, user_id: str, task_id: Optional[str] = None) -> Optional[dict]:
-    """Stop the user's running timer (only if it is on task_id, when given) and save its time as an entry."""
-    q = {"org_id": org_id, "user_id": user_id, **({"task_id": task_id} if task_id else {})}
+async def _finish_timer(org_id: str, user_id: str, task_id: Optional[str] = None,
+                        until: Optional[datetime] = None, started_at: Optional[str] = None) -> Optional[dict]:
+    """Stop the user's running timer and save its time, up to `until` when given, as an entry.
+    With task_id or started_at, only a timer on that task or started at that moment."""
+    q = {"org_id": org_id, "user_id": user_id, **({"task_id": task_id} if task_id else {}),
+         **({"started_at": started_at} if started_at else {})}
     t = await db.active_timers.find_one_and_delete(q, {"_id": 0})
     if not t:
         return None
     # Double clicks used to start several timers at once; the copies cover the same time.
     await db.active_timers.delete_many(q)
-    entry = timer_entry(t)
+    entry = timer_entry(t, until)
     minutes = entry["minutes"]
     task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 0})
     if task:  # the task may have been deleted while the timer ran
@@ -2111,6 +2126,32 @@ async def _stop_task_timers(org_id: str, task: dict, actor_id: Optional[str], ac
                 "created_at": now_utc().isoformat(),
             })
     return mine
+
+async def _notify_timer_owner(t: dict, activity: dict, actor_id: Optional[str] = None):
+    task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": t["org_id"]}, {"_id": 0, "title": 1})
+    if task:
+        await db.notifications.insert_one({
+            "notification_id": new_id("ntf"), "org_id": t["org_id"], "user_id": t["user_id"], "actor_id": actor_id,
+            "task_id": t["task_id"], "task_title": task.get("title"), "kind": "update", "read": False,
+            "activity": activity, "created_at": now_utc().isoformat(),
+        })
+
+async def _stop_overdue_timers():
+    """Stop every timer that has run for TIMER_MAX and tell its owner to check the saved time."""
+    cutoff = (now_utc() - TIMER_MAX).isoformat()
+    for t in await db.active_timers.find({"started_at": {"$lte": cutoff}}, {"_id": 0}).to_list(None):
+        # started_at: the owner may have switched to a new timer since the query.
+        entry = await _finish_timer(t["org_id"], t["user_id"], started_at=t["started_at"])
+        if entry:
+            await _notify_timer_owner(t, {"action": "timer_auto_stopped", "minutes": entry["minutes"]})
+
+async def _timer_sweeper():
+    while True:
+        try:
+            await _stop_overdue_timers()
+        except Exception:
+            logger.exception("Stopping overdue timers failed")
+        await asyncio.sleep(60)
 
 # active timer
 @api.get("/orgs/{org_id}/timer")
@@ -2157,13 +2198,66 @@ async def start_timer(org_id: str, request: Request, user: dict = Depends(get_cu
         doc = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0}) or doc
     return {**doc, "stopped": stopped}
 
+class TimerStop(BaseModel):
+    stopped_at: Optional[AwareDatetime] = None  # when the work really ended; now when left out
+
 @api.post("/orgs/{org_id}/timer/stop")
-async def stop_timer(org_id: str, user: dict = Depends(get_current_user)):
+async def stop_timer(org_id: str, body: Optional[TimerStop] = None, user: dict = Depends(get_current_user)):
     await ensure_member(org_id, user["user_id"])
-    entry = await _finish_timer(org_id, user["user_id"])
+    until = body.stopped_at if body else None
+    started_at = None
+    if until:
+        t = await db.active_timers.find_one({"org_id": org_id, "user_id": user["user_id"]}, {"_id": 0})
+        if not t:
+            raise HTTPException(status_code=404, detail="No active timer")
+        started_at = t["started_at"]
+        if not parse_utc(started_at) <= until <= now_utc():
+            raise HTTPException(status_code=400, detail="Choose a time between the timer's start and now")
+    entry = await _finish_timer(org_id, user["user_id"], until=until, started_at=started_at)
     if not entry:
         raise HTTPException(status_code=404, detail="No active timer")
     return entry
+
+@api.post("/orgs/{org_id}/timer/confirm")
+async def confirm_timer(org_id: str, user: dict = Depends(get_current_user)):
+    """The owner is still working: ask again after TIMER_ASK. Does not move the TIMER_MAX limit."""
+    await ensure_member(org_id, user["user_id"])
+    t = await db.active_timers.find_one_and_update(
+        {"org_id": org_id, "user_id": user["user_id"]}, {"$set": {"confirmed_at": now_utc().isoformat()}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not t:
+        raise HTTPException(status_code=404, detail="No active timer")
+    return t
+
+def timer_unconfirmed(t: dict) -> bool:
+    return now_utc() - parse_utc(t.get("confirmed_at") or t["started_at"]) > TIMER_ASK
+
+def recently_reminded(t: dict) -> bool:
+    return bool(t.get("reminded_at")) and now_utc() - parse_utc(t["reminded_at"]) < REMIND_EVERY
+
+@api.post("/orgs/{org_id}/timer/{user_id}/remind")
+async def remind_timer(org_id: str, user_id: str, user: dict = Depends(get_current_user)):
+    """A manager asks someone whether their long-running timer is still right."""
+    m = await ensure_member(org_id, user["user_id"])
+    if m["role"] not in ("owner", "admin", "manager"):
+        raise HTTPException(status_code=403, detail="Requires admin or manager role")
+    if user_id == user["user_id"]:
+        raise HTTPException(status_code=400, detail="This is your own timer")
+    t = await db.active_timers.find_one({"org_id": org_id, "user_id": user_id}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="This timer has already stopped")
+    if not timer_unconfirmed(t):
+        raise HTTPException(status_code=400, detail="This timer was started or confirmed less than 2 hours ago")
+    if recently_reminded(t):
+        raise HTTPException(status_code=409, detail="Already reminded in the last hour")
+    # Matching the old value keeps two managers clicking at once from sending two reminders.
+    r = await db.active_timers.update_one(
+        {"org_id": org_id, "user_id": user_id, "started_at": t["started_at"], "reminded_at": t.get("reminded_at")},
+        {"$set": {"reminded_at": now_utc().isoformat()}})
+    if not r.modified_count:
+        raise HTTPException(status_code=409, detail="Already reminded in the last hour")
+    await _notify_timer_owner(t, {"action": "timer_reminder"}, user["user_id"])
+    return {"ok": True}
 
 # ----------------------
 # Team Activity (admin/manager only)
@@ -2255,6 +2349,8 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
                 "project_key": project_map.get(t_task.get("project_id"), {}).get("key") if t_task else None,
                 "started_at": tmr["started_at"],
                 "elapsed_seconds": elapsed,
+                "unconfirmed": timer_unconfirmed(tmr),
+                "reminded": recently_reminded(tmr),
             }
 
         # recent activity (last 5 entries)
@@ -4033,10 +4129,12 @@ async def startup():
                 "org_id": p["org_id"], "project_id": p["project_id"], "user_id": p["created_by"],
                 "role": "lead", "added_at": now_utc().isoformat(), "added_by": p["created_by"]
             })
+    app.state.timer_sweeper = asyncio.create_task(_timer_sweeper())
     logger.info("Startup complete")
 
 @app.on_event("shutdown")
 async def shutdown():
+    app.state.timer_sweeper.cancel()
     client.close()
 
 app.include_router(api)

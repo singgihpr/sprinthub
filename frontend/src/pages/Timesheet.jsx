@@ -40,6 +40,11 @@ const Running = () => (
   </span>
 );
 
+const NeedsReview = () => (
+  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 whitespace-nowrap" title="Includes a timer that stopped on its own at the 6-hour limit. Open the task to check that time.">Check time</span>
+);
+const unchecked = (e) => e.needs_review && !e.running;
+
 // Hours per person per day (or week), with each person's tasks underneath. Exports to CSV.
 export default function Timesheet() {
   const { currentOrg } = useOrg();
@@ -88,9 +93,9 @@ export default function Timesheet() {
       const mine = entries.filter((e) => e.user_id === id);
       const tasks = [...new Set(mine.map((e) => e.task_id))].map((tid) => {
         const rows = mine.filter((e) => e.task_id === tid);
-        return { id: tid, title: rows[0].task_title, project: projectMap[rows[0].project_id], running: rows.some((e) => e.running), by: sum(rows), total: rows.reduce((n, e) => n + e.minutes, 0) };
+        return { id: tid, title: rows[0].task_title, project: projectMap[rows[0].project_id], running: rows.some((e) => e.running), review: rows.some(unchecked), by: sum(rows), total: rows.reduce((n, e) => n + e.minutes, 0) };
       }).sort((a, b) => b.total - a.total);
-      return { id, member: memberMap[id], running: mine.some((e) => e.running), by: sum(mine), total: mine.reduce((n, e) => n + e.minutes, 0), tasks };
+      return { id, member: memberMap[id], running: mine.some((e) => e.running), review: mine.some(unchecked), by: sum(mine), total: mine.reduce((n, e) => n + e.minutes, 0), tasks };
     })
     .sort((a, b) => personName(a.member).localeCompare(personName(b.member)));
   const totals = sum(entries);
@@ -101,7 +106,7 @@ export default function Timesheet() {
     const header = ["Date", "Person", "Email", "Project", "Task", "Hours", "Minutes", "Note"];
     const rows = entries.map((e) => {
       const m = memberMap[e.user_id];
-      return [e.date, m?.name || "", m?.email || "", projectMap[e.project_id]?.name || "", e.task_title, (e.minutes / 60).toFixed(2), e.minutes, e.running ? "Timer still running" : e.note || ""];
+      return [e.date, m?.name || "", m?.email || "", projectMap[e.project_id]?.name || "", e.task_title, (e.minutes / 60).toFixed(2), e.minutes, e.running ? "Timer still running" : e.needs_review ? "Timer stopped at 6h, not checked" : e.note || ""];
     });
     const csv = [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" }));
@@ -170,6 +175,7 @@ export default function Timesheet() {
                         <span className="h-7 w-7 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold inline-flex items-center justify-center">{initials(p.member)}</span>
                         <span className="font-medium text-slate-900">{p.member ? personName(p.member) : "A former member"}</span>
                         {p.running && <Running />}
+                        {p.review && <NeedsReview />}
                       </span>
                     </td>
                     {period.cols.map((c) => <td key={c.key} className={`${cell} text-slate-800`}>{hours(p.by[c.key])}</td>)}
@@ -181,6 +187,7 @@ export default function Timesheet() {
                         <Link to={`/tasks/${t.id}`} className="hover:text-indigo-600 hover:underline">{t.title}</Link>
                         {t.project && <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{t.project.key || t.project.name}</span>}
                         {t.running && <span className="ml-2"><Running /></span>}
+                        {t.review && <span className="ml-2"><NeedsReview /></span>}
                       </td>
                       {period.cols.map((c) => <td key={c.key} className={`${cell} py-1.5`}>{hours(t.by[c.key])}</td>)}
                       <td className={`${cell} px-4 py-1.5`}>{hours(t.total)}</td>
