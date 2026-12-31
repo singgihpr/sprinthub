@@ -64,3 +64,27 @@ def test_start_moves_a_todo_task_to_active(monkeypatch):
         assert await start(status="review", status_category="active") == "review"
         assert await start(status="done", status_category="done") == "done"
     run(monkeypatch, scenario)
+
+
+def test_timesheet_shows_running_timers(monkeypatch):
+    async def scenario(db, call):
+        await add_task(db, "t")
+        await db.tasks.insert_one({"task_id": "c", "org_id": ORG, "project_id": "C", "title": "c", "status": "todo", "assignee_ids": []})
+        started = datetime.now(timezone.utc) - timedelta(minutes=5)
+        for who, tid in (("ann", "t"), ("cy", "c")):
+            await db.active_timers.insert_one({"org_id": ORG, "user_id": who, "task_id": tid, "started_at": started.isoformat()})
+        day = started.astimezone(server.APP_TZ).date()
+        base = f"/orgs/{ORG}/timesheet?start={day}&end={day}"
+
+        async def seen(who, extra="&include_running=true"):
+            return sorted((e["user_id"], e["minutes"], e.get("running", False)) for e in await call(who, "GET", base + extra))
+        assert await seen("own") == [("ann", 5, True), ("cy", 5, True)]
+        assert await seen("own", "") == []  # reports count saved time only
+        assert await seen("mgr") == [("ann", 5, True)]  # no access to project C
+        assert await seen("bob") == []  # members see only their own
+        assert await seen("own", "&include_running=true&user_id=cy") == [("cy", 5, True)]
+        past = day - timedelta(days=1)
+        assert await call("own", "GET", f"/orgs/{ORG}/timesheet?start={past}&end={past}&include_running=true") == []
+        await call("ann", "POST", f"/orgs/{ORG}/timer/stop")
+        assert await seen("ann") == [("ann", 5, False)]
+    run(monkeypatch, scenario)

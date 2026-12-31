@@ -34,6 +34,12 @@ function periodOf(mode, anchor) {
   return { start: iso(first), end: iso(last), cols, title: first.toLocaleDateString(undefined, { month: "long", year: "numeric" }) };
 }
 
+const Running = () => (
+  <span className="inline-flex items-center gap-1.5 text-xs font-normal text-orange-600 whitespace-nowrap" title="This timer is still running. Its time so far is counted here and saved when it stops.">
+    <span className="h-2 w-2 rounded-full bg-orange-500 timer-active" />Running
+  </span>
+);
+
 // Hours per person per day (or week), with each person's tasks underneath. Exports to CSV.
 export default function Timesheet() {
   const { currentOrg } = useOrg();
@@ -50,12 +56,23 @@ export default function Timesheet() {
 
   useEffect(() => {
     if (!currentOrg) return;
-    const params = { start: period.start, end: period.end };
+    const params = { start: period.start, end: period.end, include_running: true };
     if (who !== "all") params.user_id = who;
     if (projectId !== "all") params.project_id = projectId;
-    api.get(`/orgs/${currentOrg.org_id}/timesheet`, { params })
-      .then(({ data }) => { setEntries(data); setErr(""); })
-      .catch((e) => setErr(e.response?.data?.detail || "Could not load the timesheet."));
+    let stale = false; // the filters changed while a request was on its way
+    const load = () => api.get(`/orgs/${currentOrg.org_id}/timesheet`, { params })
+      .then(({ data }) => { if (!stale) { setEntries(data); setErr(""); } })
+      .catch((e) => { if (!stale) setErr(e.response?.data?.detail || "Could not load the timesheet."); });
+    load();
+    // Running timers count along: refresh every minute and when your own timer starts or stops.
+    const every = setInterval(load, 60000);
+    window.addEventListener("timer-changed", load);
+    window.addEventListener("data-changed", load);
+    return () => {
+      stale = true; clearInterval(every);
+      window.removeEventListener("timer-changed", load);
+      window.removeEventListener("data-changed", load);
+    };
   }, [currentOrg, period.start, period.end, who, projectId]);
 
   const memberMap = Object.fromEntries(members.map((m) => [m.user_id, m]));
@@ -71,9 +88,9 @@ export default function Timesheet() {
       const mine = entries.filter((e) => e.user_id === id);
       const tasks = [...new Set(mine.map((e) => e.task_id))].map((tid) => {
         const rows = mine.filter((e) => e.task_id === tid);
-        return { id: tid, title: rows[0].task_title, project: projectMap[rows[0].project_id], by: sum(rows), total: rows.reduce((n, e) => n + e.minutes, 0) };
+        return { id: tid, title: rows[0].task_title, project: projectMap[rows[0].project_id], running: rows.some((e) => e.running), by: sum(rows), total: rows.reduce((n, e) => n + e.minutes, 0) };
       }).sort((a, b) => b.total - a.total);
-      return { id, member: memberMap[id], by: sum(mine), total: mine.reduce((n, e) => n + e.minutes, 0), tasks };
+      return { id, member: memberMap[id], running: mine.some((e) => e.running), by: sum(mine), total: mine.reduce((n, e) => n + e.minutes, 0), tasks };
     })
     .sort((a, b) => personName(a.member).localeCompare(personName(b.member)));
   const totals = sum(entries);
@@ -84,7 +101,7 @@ export default function Timesheet() {
     const header = ["Date", "Person", "Email", "Project", "Task", "Hours", "Minutes", "Note"];
     const rows = entries.map((e) => {
       const m = memberMap[e.user_id];
-      return [e.date, m?.name || "", m?.email || "", projectMap[e.project_id]?.name || "", e.task_title, (e.minutes / 60).toFixed(2), e.minutes, e.note || ""];
+      return [e.date, m?.name || "", m?.email || "", projectMap[e.project_id]?.name || "", e.task_title, (e.minutes / 60).toFixed(2), e.minutes, e.running ? "Timer still running" : e.note || ""];
     });
     const csv = [header, ...rows].map((r) => r.map(csvEscape).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" }));
@@ -152,6 +169,7 @@ export default function Timesheet() {
                         <CaretDown size={14} className={`text-slate-400 transition-transform ${open[p.id] ? "" : "-rotate-90"}`} />
                         <span className="h-7 w-7 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-semibold inline-flex items-center justify-center">{initials(p.member)}</span>
                         <span className="font-medium text-slate-900">{p.member ? personName(p.member) : "A former member"}</span>
+                        {p.running && <Running />}
                       </span>
                     </td>
                     {period.cols.map((c) => <td key={c.key} className={`${cell} text-slate-800`}>{hours(p.by[c.key])}</td>)}
@@ -162,6 +180,7 @@ export default function Timesheet() {
                       <td className="pl-14 pr-4 py-1.5">
                         <Link to={`/tasks/${t.id}`} className="hover:text-indigo-600 hover:underline">{t.title}</Link>
                         {t.project && <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{t.project.key || t.project.name}</span>}
+                        {t.running && <span className="ml-2"><Running /></span>}
                       </td>
                       {period.cols.map((c) => <td key={c.key} className={`${cell} py-1.5`}>{hours(t.by[c.key])}</td>)}
                       <td className={`${cell} px-4 py-1.5`}>{hours(t.total)}</td>

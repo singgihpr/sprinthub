@@ -50,10 +50,11 @@ export const GUIDE = [
   },
   {
     id: "dashboard", title: "Dashboard", path: "/dashboard",
-    intro: "Ringkasan workspace: total task, task selesai, completion rate, jam tercatat, tren produktivitas, dan sebaran status.",
+    intro: "Ringkasan workspace: total task, task selesai, completion rate, jam tercatat, tren aktivitas, dan sebaran status.",
     steps: [
       "Buka menu Dashboard, atau tekan G lalu D.",
       "Arahkan kursor ke angka untuk melihat penjelasannya.",
+      "Activity trend menampilkan task selesai dan jam tercatat per hari selama 7 hari terakhir. Arahkan kursor ke satu tanggal untuk melihat nilai di kedua grafik.",
     ],
   },
   {
@@ -131,7 +132,7 @@ export const GUIDE = [
       "Klik ■ di header untuk berhenti. Memulai timer di task lain otomatis menyimpan timer sebelumnya.",
       "Di panel task, tambahkan waktu manual, termasuk untuk tanggal yang sudah lewat (mis. \"1h 30m\").",
       "Edit atau hapus catatan waktu milik Anda dari panel task.",
-      "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih. Timer yang masih berjalan baru masuk Timesheet setelah dihentikan.",
+      "Menu Timesheet menampilkan jam per orang per hari dalam rentang tanggal yang dipilih. Timer yang masih berjalan ikut dihitung dengan tanda \"Running\", dan baru tersimpan setelah dihentikan. Di Export CSV, catatannya \"Timer still running\". Laporan Analytics hanya menghitung waktu yang sudah tersimpan.",
     ],
   },
   {
@@ -257,6 +258,7 @@ export const GUIDE = [
     steps: [
       "Pilih periode: Last 7 days, Last 30 days, This month, Last month, This year, atau Custom range.",
       "Pilih project untuk laporan lengkap: timesheet, beban per assignee, sprint, dan task terlambat.",
+      "Activity trend menampilkan data per hari, atau per minggu (mulai Senin) bila periode lebih dari 31 hari.",
       "Ekspor laporan ke CSV atau PDF.",
     ],
   },

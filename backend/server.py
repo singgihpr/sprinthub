@@ -65,6 +65,13 @@ APP_TZ = ZoneInfo(os.environ.get("APP_TIMEZONE", "Asia/Jakarta"))
 def local_today() -> date:
     return datetime.now(APP_TZ).date()
 
+def local_day(ts: Optional[str]) -> str:
+    """The team's calendar day of a stored UTC timestamp, as YYYY-MM-DD ("" when there is none)."""
+    if not ts:
+        return ""
+    d = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(APP_TZ).date().isoformat()
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -1956,8 +1963,9 @@ async def create_time_entry(org_id: str, body: TimeEntryCreate, user: dict = Dep
 
 @api.get("/orgs/{org_id}/timesheet")
 async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = None, project_id: Optional[str] = None,
-                    user: dict = Depends(get_current_user)):
-    """Time entries between two dates (inclusive) with their task and project.
+                    include_running: bool = False, user: dict = Depends(get_current_user)):
+    """Time entries between two dates (inclusive) with their task and project. include_running adds
+    each running timer as an unsaved entry with its time so far (running: true).
     Members see only their own time; owners, admins and managers see everyone's in their projects."""
     m = await require_not_guest(org_id, user)
     try:
@@ -1981,6 +1989,12 @@ async def timesheet(org_id: str, start: str, end: str, user_id: Optional[str] = 
     elif user_id:
         q["user_id"] = user_id
     entries = await db.time_entries.find(q, {"_id": 0}).sort([("date", 1), ("created_at", 1)]).to_list(20000)
+    if include_running:
+        timers = {}  # one per person, the one that stopping would save
+        async for t in db.active_timers.find({k: v for k, v in q.items() if k in ("org_id", "user_id")}, {"_id": 0}):
+            timers.setdefault(t["user_id"], t)
+        running = [{**timer_entry(t), "running": True} for t in timers.values() if t["task_id"] in tasks]
+        entries += [e for e in running if start <= e["date"] <= end]
     for e in entries:
         e["task_title"] = tasks[e["task_id"]]["title"]
         e["project_id"] = visible_project(tasks[e["task_id"]], allowed)
@@ -2020,6 +2034,19 @@ async def delete_time_entry(org_id: str, entry_id: str, user: dict = Depends(get
                        minutes=e["minutes"], date=e["date"], owner_id=e["user_id"])
     return {"ok": True}
 
+def timer_entry(t: dict) -> dict:
+    """The time entry a running timer makes when it stops now."""
+    started = datetime.fromisoformat(t["started_at"])
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return {
+        "entry_id": new_id("te"), "org_id": t["org_id"],
+        "task_id": t["task_id"], "user_id": t["user_id"],
+        "minutes": max(1, int((now_utc() - started).total_seconds() // 60)), "note": "Timer",
+        "date": started.astimezone(APP_TZ).date().isoformat(),
+        "created_at": now_utc().isoformat()
+    }
+
 async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
     """Stop the user's running timer and save its time as an entry."""
     t = await db.active_timers.find_one_and_delete({"org_id": org_id, "user_id": user_id}, {"_id": 0})
@@ -2027,17 +2054,8 @@ async def _finish_timer(org_id: str, user_id: str) -> Optional[dict]:
         return None
     # Double clicks used to start several timers at once; the copies cover the same time.
     await db.active_timers.delete_many({"org_id": org_id, "user_id": user_id})
-    started = datetime.fromisoformat(t["started_at"])
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
-    minutes = max(1, int((now_utc() - started).total_seconds() // 60))
-    entry = {
-        "entry_id": new_id("te"), "org_id": org_id,
-        "task_id": t["task_id"], "user_id": user_id,
-        "minutes": minutes, "note": "Timer",
-        "date": started.astimezone(APP_TZ).date().isoformat(),
-        "created_at": now_utc().isoformat()
-    }
+    entry = timer_entry(t)
+    minutes = entry["minutes"]
     task = await db.tasks.find_one({"task_id": t["task_id"], "org_id": org_id}, {"_id": 0})
     if task:  # the task may have been deleted while the timer ran
         await db.time_entries.insert_one(dict(entry))
@@ -2246,7 +2264,7 @@ async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "p
     start_d = datetime.fromisoformat(sprint["start_date"]).date()
     end_d = datetime.fromisoformat(sprint["end_date"]).date()
     days_total = max(1, (end_d - start_d).days)
-    today = now_utc().date()
+    today = local_today()
 
     series = []
     cursor_d = start_d
@@ -2256,11 +2274,10 @@ async def sprint_burndown(org_id: str, sprint_id: str, unit: Literal["hours", "p
         # actual: total - completed_at up to end-of-day
         completed_hours = 0
         for t in tasks:
-            ca = t.get("completed_at")
-            if not ca or not is_done(t):
+            done_on = local_day(t.get("completed_at"))
+            if not done_on or not is_done(t):
                 continue
-            ca_date = datetime.fromisoformat(ca.replace("Z", "+00:00") if "Z" in ca else ca).date() if isinstance(ca, str) else ca.date()
-            if ca_date <= cursor_d:
+            if done_on <= cursor_d.isoformat():
                 completed_hours += size(t)
         actual = round(total_hours - completed_hours, 2)
         series.append({
@@ -3139,7 +3156,7 @@ async def leaderboard(org_id: str, user: dict = Depends(get_current_user),
     if project_id and allowed is not None and project_id not in allowed:
         raise HTTPException(status_code=403, detail="No access to this project")
     try:
-        end_date = datetime.fromisoformat(end).date() if end else now_utc().date()
+        end_date = datetime.fromisoformat(end).date() if end else local_today()
         start_date = datetime.fromisoformat(start).date() if start else end_date - timedelta(days=29)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid date format, use YYYY-MM-DD")
@@ -3168,7 +3185,7 @@ async def leaderboard(org_id: str, user: dict = Depends(get_current_user),
     stats = {x["user_id"]: {"task_points": 0, "completed": 0, "with_due": 0, "on_time": 0, "high": 0, "minutes": 0, "days": set()}
              for x in memberships}
     for t in tasks:
-        done_on = (t.get("completed_at") or "")[:10]
+        done_on = local_day(t.get("completed_at"))
         if not is_done(t) or not (start_iso <= done_on <= end_iso):
             continue
         for uid in task_assignees(t):
@@ -3227,7 +3244,7 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         eq["task_id"] = {"$in": accessible_task_ids}
     entries = await db.time_entries.find(eq, {"_id": 0}).to_list(5000)
 
-    today = now_utc().date()
+    today = local_today()
     period_mode = bool(start and end)
     if period_mode:
         try:
@@ -3244,10 +3261,10 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         date_list = [(start_date + timedelta(days=i)).isoformat() for i in range(num_days)]
         # Every task that existed by the end of the period, so a period ending today
         # matches the Dashboard total and completed count.
-        period_tasks = [t for t in tasks if (t.get("created_at") or "")[:10] <= end_iso]
+        period_tasks = [t for t in tasks if local_day(t.get("created_at")) <= end_iso]
         scoped_entries = [e for e in entries if start_iso <= (e.get("date") or "") <= end_iso]
         completed_tasks = sum(1 for t in period_tasks
-                              if is_done(t) and (t.get("completed_at") or "")[:10] <= end_iso)
+                              if is_done(t) and local_day(t.get("completed_at")) <= end_iso)
         estimate_source = period_tasks
     else:
         date_list = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
@@ -3267,10 +3284,8 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
         s = t.get("status", "todo")
         by_status[s] = by_status.get(s, 0) + 1
 
-    completed_series = []
-    for d in date_list:
-        c = sum(1 for t in tasks if (t.get("completed_at") or "").startswith(d))
-        completed_series.append({"date": d, "completed": c})
+    done_days = [local_day(t.get("completed_at")) for t in tasks]
+    completed_series = [{"date": d, "completed": done_days.count(d)} for d in date_list]
     time_series = []
     for d in date_list:
         mins = sum(e["minutes"] for e in scoped_entries if e.get("date") == d)
@@ -3282,7 +3297,7 @@ async def analytics(org_id: str, user: dict = Depends(get_current_user),
     # Open tasks past their due date, as of the period end (or today, if that is earlier).
     as_of = min(date_list[-1], local_today().isoformat())
     overdue = sum(1 for t in period_tasks if t.get("due_date") and t["due_date"] < as_of
-                  and not (is_done(t) and (t.get("completed_at") or "")[:10] <= as_of))
+                  and not (is_done(t) and local_day(t.get("completed_at")) <= as_of))
     return {
         "overdue_tasks": overdue,
         "by_status": by_status,

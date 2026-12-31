@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import InfoTip from "@/components/InfoTip";
 import { CheckCircle, Clock, ListChecks, TrendUp, CalendarBlank, FileCsv, FilePdf, FolderOpen, WarningCircle } from "@phosphor-icons/react";
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell } from "recharts";
+import { ResponsiveContainer, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell } from "recharts";
 import { inProject, projectMapOf } from "@/lib/tasks";
 import { exportCSV, exportPDF, buildReport } from "@/lib/analyticsExport";
 
@@ -22,6 +22,48 @@ const PERIODS = [
 ];
 
 const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+const fmtMinutes = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
+
+// One row per day, or per week (from Monday) when the period is too long for daily bars.
+function trendRows(data) {
+  const days = data.time_series.map((t, i) => ({ date: t.date, minutes: t.minutes, completed: data.completed_series[i]?.completed || 0 }));
+  const weekly = days.length > 31;
+  const rows = new Map();
+  for (const d of days) {
+    let key = d.date;
+    if (weekly) {
+      const monday = new Date(`${d.date}T00:00:00Z`);
+      monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+      key = monday.toISOString().slice(0, 10);
+    }
+    const row = rows.get(key) || { date: key, minutes: 0, completed: 0 };
+    row.minutes += d.minutes; row.completed += d.completed;
+    rows.set(key, row);
+  }
+  return { weekly, rows: [...rows.values()].map((r) => ({ ...r, hours: r.minutes / 60 })) };
+}
+
+// Tasks and hours have different units, so each gets its own chart and scale; syncId shares the hover.
+function TrendChart({ title, rows, weekly, dataKey, color, showDates = false, tickFormatter, format, ...axis }) {
+  return (
+    <div data-testid={`trend-${dataKey}`}>
+      <div className="flex items-center gap-2 text-xs font-medium text-slate-600 mb-2">
+        <span className="w-2.5 h-2.5 rounded-sm" style={{ background: color }} />{title}
+      </div>
+      <ResponsiveContainer width="100%" height={showDates ? 140 : 115}>
+        <BarChart data={rows} syncId="activity-trend" margin={{ top: 5, right: 5, bottom: showDates ? 0 : 6, left: 0 }}>
+          <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey="date" hide={!showDates} interval="equidistantPreserveStart" tick={{ fontSize: 11, fill: "#64748B" }} tickFormatter={(d) => d.slice(5)} axisLine={false} tickLine={false} />
+          <YAxis width={44} tickCount={4} interval={0} tick={{ fontSize: 11, fill: "#64748B" }} tickFormatter={tickFormatter} axisLine={false} tickLine={false} {...axis} />
+          <Tooltip cursor={{ fill: "#94A3B8", fillOpacity: 0.15 }} contentStyle={{ borderRadius: 8, border: "1px solid #E2E8F0", fontSize: 12 }}
+            labelFormatter={(d) => (weekly ? `Week of ${d}` : d)} formatter={(v, name, item) => [format(item.payload), name]} />
+          <Bar dataKey={dataKey} name={title} fill={color} radius={[3, 3, 0, 0]} maxBarSize={28} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
 
 export default function Dashboard({ withPeriodFilter = false }) {
   const { currentOrg } = useOrg();
@@ -79,7 +121,7 @@ export default function Dashboard({ withPeriodFilter = false }) {
   const scopedTasks = useMemo(() => {
     if (!range) return [];
     // Same rule as the backend: every task that existed by the end of the period.
-    return refData.tasks.filter((t) => (t.created_at || "").slice(0, 10) <= range.end && (projectId === "all" || inProject(t, projectId)));
+    return refData.tasks.filter((t) => (!t.created_at || isoLocal(new Date(t.created_at)) <= range.end) && (projectId === "all" || inProject(t, projectId)));
   }, [refData.tasks, range, projectId]);
   const project = projectId === "all" ? null : projectMap[projectId];
   const report = useMemo(() => (range && !isGuest
@@ -151,6 +193,7 @@ export default function Dashboard({ withPeriodFilter = false }) {
 function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
   // Status labels and colors come with the data (projects can define their own statuses).
   const pie = Object.entries(data.by_status).map(([k, v]) => ({ name: data.statuses?.[k]?.label || k, value: v, key: k, color: data.statuses?.[k]?.color || "#94A3B8" }));
+  const trend = trendRows(data);
   const totalHours = (data.total_logged_minutes / 60).toFixed(1);
 
   const stats = [
@@ -189,20 +232,14 @@ function DashboardBody({ data, trendLabel, chartsRef, inPeriod = false }) {
         <Card className="p-6 lg:col-span-2 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h3 className="font-display font-semibold text-lg">Productivity trend</h3>
-              <p className="text-xs text-slate-500 mt-1">Minutes logged &amp; tasks completed ({trendLabel})</p>
+              <h3 className="font-display font-semibold text-lg">Activity trend</h3>
+              <p className="text-xs text-slate-500 mt-1">Tasks completed and hours logged per {trend.weekly ? "week" : "day"} ({trendLabel})</p>
             </div>
           </div>
-          <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={data.time_series.map((t, i) => ({ ...t, completed: data.completed_series[i]?.completed || 0 }))}>
-              <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#64748B" }} tickFormatter={(d) => d.slice(5)} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 8, border: "1px solid #E2E8F0", fontSize: 12 }} />
-              <Line type="monotone" dataKey="minutes" stroke="#4F46E5" strokeWidth={2.5} dot={{ r: 3 }} name="Minutes" />
-              <Line type="monotone" dataKey="completed" stroke="#F97316" strokeWidth={2.5} dot={{ r: 3 }} name="Completed" />
-            </LineChart>
-          </ResponsiveContainer>
+          <div className="space-y-4">
+            <TrendChart title="Tasks completed" dataKey="completed" color="#F97316" rows={trend.rows} weekly={trend.weekly} allowDecimals={false} format={(r) => r.completed} />
+            <TrendChart title="Hours logged" dataKey="hours" color="#4F46E5" rows={trend.rows} weekly={trend.weekly} showDates tickFormatter={(h) => `${+h.toFixed(2)}h`} format={(r) => fmtMinutes(r.minutes)} />
+          </div>
         </Card>
 
         <Card className="p-6 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">

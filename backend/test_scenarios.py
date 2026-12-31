@@ -301,6 +301,9 @@ MODULES = [
     ("ANL", "Dashboard & Analytics", [
         ("Analytics", "Task di beberapa project", MGR, "1 task di project A dan B", "1. Pilih project A, lalu B\n2. Pilih All projects", "-", "Task dihitung di A dan di B, tetapi hanya sekali di All projects", M, POS),
         ("Dashboard", "Statistik ringkas", ANY, "-", "1. Dashboard", "-", "Total, Completed, Completion rate, Hours logged sesuai data", H, POS),
+        ("Dashboard", "Activity trend dua grafik", ANY, "Ada task selesai dan waktu tercatat minggu ini", "1. Dashboard\n2. Arahkan kursor ke satu tanggal di Activity trend", "-", "Tasks completed dan Hours logged tampil sebagai dua grafik batang dengan skala sendiri; tooltip muncul di keduanya untuk tanggal yang sama", H, POS),
+        ("Analytics", "Activity trend per minggu", STAFF, "-", "1. Analytics\n2. Pilih Last 30 days, lalu This year", "-", "Last 30 days per hari; This year per minggu bila lebih dari 31 hari, total tetap sama", M, POS),
+        ("Analytics", "Task selesai sebelum pukul 07.00 WIB", STAFF, "Task diselesaikan pukul 00.00-07.00 WIB", "1. Lihat Activity trend", "-", "Task dihitung di hari itu, bukan hari sebelumnya", M, NEG),
         ("Analytics", "Filter periode", STAFF, "-", "1. Analytics\n2. Pilih Last 7 days, This month, Custom range", "-", "Angka dan grafik berubah sesuai periode", H, POS),
         ("Analytics", "Laporan per project", STAFF, "-", "1. Pilih project", "-", "Tabel timesheet, assignee, sprint, overdue tampil", H, POS),
         ("Analytics", "Ekspor CSV", STAFF, "-", "1. Export CSV", "-", "File CSV terunduh, isi sesuai tabel", M, POS),
@@ -311,7 +314,8 @@ MODULES = [
         ("Activity Log", "Task terhapus tetap tercatat", LEADS, "-", "1. Hapus task\n2. Activity Log", "-", "Entri \"deleted\" tampil dengan judul task", H, POS),
         ("Activity Log", "Filter orang dan project", LEADS, "-", "1. Pilih orang dan project", "-", "Log tersaring", M, POS),
         ("Team Activity", "Durasi timer berjalan akurat", LEADS, "Ada anggota dengan timer berjalan", "1. Buka Team Activity\n2. Biarkan terbuka 2 menit\n3. Bandingkan dengan timer di header anggota itu", "-", "Durasi sama (selisih beberapa detik) dan bertambah 1 detik per detik", M, POS),
-        ("Team Activity", "Timer berjalan belum masuk Timesheet", LEADS, "Ada anggota dengan timer berjalan", "1. Lihat Working on di Team Activity\n2. Buka Timesheet\n3. Anggota menekan ■, lalu muat ulang Timesheet", "-", "Task belum ada di Timesheet selama timer berjalan; muncul setelah dihentikan", M, POS),
+        ("Team Activity", "Timer berjalan tampil di Timesheet", LEADS, "Ada anggota dengan timer berjalan dan belum punya waktu tersimpan", "1. Lihat Working on di Team Activity\n2. Buka Timesheet minggu ini\n3. Anggota menekan ■, tunggu 1 menit", "-", "Anggota dan task-nya tampil di Timesheet dengan tanda Running; setelah dihentikan tanda hilang dan waktu tidak terhitung dua kali", H, POS),
+        ("Timesheet", "Member tidak melihat timer orang lain", MEM, "Anggota lain punya timer berjalan", "1. Buka Timesheet", "-", "Hanya waktu dan timer milik sendiri yang tampil", H, NEG),
         ("Team Activity", "Ringkasan per anggota", LEADS, "-", "1. Team Activity", "-", "Task dan jam per anggota tampil", M, POS),
     ]),
     ("MBR", "Members & Invite", [

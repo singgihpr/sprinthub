@@ -2,6 +2,15 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.30", date: "2026-12-31", title: "Timer berjalan di Timesheet, dan grafik Activity trend baru",
+    items: [
+      ["improved", "Timesheet kini juga menampilkan timer yang masih berjalan, dengan tanda \"Running\". Waktunya sampai saat ini ikut dihitung dan diperbarui setiap menit."],
+      ["improved", "Dashboard dan Analytics: \"Productivity trend\" menjadi \"Activity trend\", dengan dua grafik batang: Tasks completed dan Hours logged. Masing-masing punya skala sendiri, dan waktu ditampilkan dalam jam."],
+      ["improved", "Analytics: untuk periode lebih dari 31 hari, Activity trend dijumlahkan per minggu (mulai Senin)."],
+      ["fixed", "Dashboard, Analytics, Leaderboard, dan burndown sprint kini memakai tanggal WIB. Sebelumnya, task yang selesai sebelum pukul 07.00 WIB masuk ke hari sebelumnya."],
+    ],
+  },
+  {
     version: "1.29", date: "2026-12-31", title: "Timer otomatis memindahkan task ke In Progress",
     items: [
       ["fixed", "Memulai timer di task yang belum dimulai (To Do) kini otomatis memindahkannya ke In Progress, atau status aktif pertama di project itu. Task yang sudah aktif atau Done tidak berubah."],
