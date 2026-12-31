@@ -214,6 +214,7 @@ export const GUIDE = [
     intro: "Pantau aktivitas tim di seluruh workspace.",
     steps: [
       "Team Activity: ringkasan task dan jam per anggota. \"Working on\" adalah timer yang sedang berjalan; Today, Week, dan Recent time hanya menghitung waktu yang sudah tersimpan.",
+      "Workload capacity: sisa beban minggu ini dibanding 40 jam, yaitu Estimate dikurangi waktu tercatat untuk task yang sedang aktif, jatuh tempo sampai hari Minggu, atau sudah lewat due date. Di atas 100% berarti kelebihan beban. Isi Estimate di panel task agar angkanya muncul; task dengan beberapa assignee dihitung penuh untuk setiap orang.",
       "Activity Log: semua perubahan task (siapa, apa, kapan), termasuk catatan waktu dan task yang sudah dihapus.",
       "Gunakan filter orang dan project untuk mempersempit log.",
     ],

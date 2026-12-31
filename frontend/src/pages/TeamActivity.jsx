@@ -145,8 +145,8 @@ export default function TeamActivity() {
         {data.members.map((m) => {
           const initials = (m.name || m.email || "?").slice(0, 2).toUpperCase();
           const elapsed = m.active_timer ? m.active_timer.elapsed_seconds + tick : 0;
-          const overloaded = m.estimate_hours > 40;
-          const capacityPct = Math.min(100, (m.estimate_hours / 40) * 100);
+          const overloaded = m.remaining_week_hours > 40;
+          const capacityPct = (m.remaining_week_hours / 40) * 100;
           return (
             <Card key={m.user_id} className="p-5 border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.04)]" data-testid={`activity-row-${m.user_id}`}>
               <div className="flex flex-col lg:flex-row lg:items-center gap-5">
@@ -230,14 +230,19 @@ export default function TeamActivity() {
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-slate-500 font-medium mb-2">Workload capacity</div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="text-slate-500">{m.estimate_hours.toFixed(1)}h estimated / 40h</span>
-                    <InfoTip text="Estimated hours on this person's open tasks vs a 40-hour week. Over 100% means overloaded." className="font-semibold">
+                    <span className="text-slate-500">{m.remaining_week_hours.toFixed(1)}h left / 40h</span>
+                    <InfoTip text="Work left this week vs 40 hours: estimate minus logged time, for tasks in progress, due by Sunday or overdue. Over 100% means overloaded." className="font-semibold">
                       <span className={overloaded ? "text-orange-600" : "text-slate-700"}>{capacityPct.toFixed(0)}%</span>
                     </InfoTip>
                   </div>
                   <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div className={`h-full ${overloaded ? "bg-orange-500" : "bg-indigo-600"} transition-all`} style={{ width: `${capacityPct}%` }} />
+                    <div className={`h-full ${overloaded ? "bg-orange-500" : "bg-indigo-600"} transition-all`} style={{ width: `${Math.min(100, capacityPct)}%` }} />
                   </div>
+                  {m.unestimated_count > 0 && (
+                    <div className="text-xs text-amber-600 mt-1.5" data-testid={`unestimated-${m.user_id}`}>
+                      {m.unestimated_count} of {m.week_task_count} {m.week_task_count === 1 ? "task has" : "tasks have"} no estimate
+                    </div>
+                  )}
                 </div>
 
                 {/* Recent activity */}

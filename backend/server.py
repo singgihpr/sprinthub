@@ -2169,6 +2169,7 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
 
     today_iso = local_today().isoformat()  # entries are dated by the team's clock
     week_start = (local_today() - timedelta(days=6)).isoformat()
+    sunday = (local_today() + timedelta(days=6 - local_today().weekday())).isoformat()
 
     entries = await db.time_entries.find(
         {"org_id": org_id, "date": {"$gte": week_start}},
@@ -2183,6 +2184,9 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
         my_tasks = [t for t in tasks if uid in task_assignees(t)]
         active_tasks = [t for t in my_tasks if not is_done(t)]
         in_progress = [t for t in my_tasks if status_category(t) == "active"]
+        # This week's load: what is being worked on, due by Sunday, or overdue.
+        week_tasks = [t for t in active_tasks if status_category(t) == "active" or (t.get("due_date") and t["due_date"][:10] <= sunday)]
+        remaining_min = sum(max(0, (t.get("estimate_hours") or 0) * 60 - (t.get("logged_minutes") or 0)) for t in week_tasks)
 
         my_entries = [e for e in entries if e.get("user_id") == uid]
         today_min = sum(e["minutes"] for e in my_entries if e.get("date") == today_iso)
@@ -2232,7 +2236,10 @@ async def team_activity(org_id: str, user: dict = Depends(get_current_user)):
                  "due_date": t.get("due_date")}
                 for t in in_progress[:5]
             ],
-            "estimate_hours": sum(t.get("estimate_hours", 0) for t in active_tasks),
+            "estimate_hours": sum(t.get("estimate_hours") or 0 for t in active_tasks),
+            "remaining_week_hours": round(remaining_min / 60, 2),
+            "week_task_count": len(week_tasks),
+            "unestimated_count": sum(1 for t in week_tasks if not t.get("estimate_hours")),
             "logged_today_minutes": today_min,
             "logged_week_minutes": week_min,
             "recent_activity": recent,

@@ -2,6 +2,14 @@
 // release; the "New" badge in the menu shows until the user has seen RELEASES[0].
 export const RELEASES = [
   {
+    version: "1.31", date: "2026-12-31", title: "Workload capacity menghitung sisa beban minggu ini",
+    items: [
+      ["improved", "Team Activity: Workload capacity kini menghitung sisa beban minggu ini, yaitu Estimate dikurangi waktu tercatat. Yang dihitung hanya task yang sedang aktif, jatuh tempo sampai hari Minggu, atau sudah lewat due date."],
+      ["new", "Team Activity menampilkan jumlah task minggu ini yang belum punya Estimate, supaya 0% tidak dikira sedang kosong."],
+      ["fixed", "Persentase Workload capacity tidak lagi berhenti di 100%. Beban 52 jam kini tampil sebagai 130%."],
+    ],
+  },
+  {
     version: "1.30", date: "2026-12-31", title: "Timer berjalan di Timesheet, dan grafik Activity trend baru",
     items: [
       ["improved", "Timesheet kini juga menampilkan timer yang masih berjalan, dengan tanda \"Running\". Waktunya sampai saat ini ikut dihitung dan diperbarui setiap menit."],

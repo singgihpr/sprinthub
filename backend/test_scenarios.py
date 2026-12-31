@@ -316,6 +316,9 @@ MODULES = [
         ("Team Activity", "Durasi timer berjalan akurat", LEADS, "Ada anggota dengan timer berjalan", "1. Buka Team Activity\n2. Biarkan terbuka 2 menit\n3. Bandingkan dengan timer di header anggota itu", "-", "Durasi sama (selisih beberapa detik) dan bertambah 1 detik per detik", M, POS),
         ("Team Activity", "Timer berjalan tampil di Timesheet", LEADS, "Ada anggota dengan timer berjalan dan belum punya waktu tersimpan", "1. Lihat Working on di Team Activity\n2. Buka Timesheet minggu ini\n3. Anggota menekan ■, tunggu 1 menit", "-", "Anggota dan task-nya tampil di Timesheet dengan tanda Running; setelah dihentikan tanda hilang dan waktu tidak terhitung dua kali", H, POS),
         ("Timesheet", "Member tidak melihat timer orang lain", MEM, "Anggota lain punya timer berjalan", "1. Buka Timesheet", "-", "Hanya waktu dan timer milik sendiri yang tampil", H, NEG),
+        ("Team Activity", "Workload capacity sisa minggu ini", LEADS, "Anggota punya task aktif: Estimate 10 jam, tercatat 4 jam; dan task To Do dengan due date bulan depan: Estimate 20 jam", "1. Lihat Workload capacity anggota itu", "-", "Tampil 6.0h left / 40h dan 15%; task bulan depan tidak dihitung", H, POS),
+        ("Team Activity", "Workload di atas 100%", LEADS, "Sisa estimasi minggu ini 52 jam", "1. Lihat Workload capacity", "52 jam", "Tampil 130% berwarna oranye; bar penuh dan tidak melewati batas", M, POS),
+        ("Team Activity", "Task tanpa Estimate", LEADS, "Anggota punya 2 task minggu ini, 1 tanpa Estimate", "1. Lihat Workload capacity", "-", "Tampil \"1 of 2 tasks have no estimate\"", M, NEG),
         ("Team Activity", "Ringkasan per anggota", LEADS, "-", "1. Team Activity", "-", "Task dan jam per anggota tampil", M, POS),
     ]),
     ("MBR", "Members & Invite", [
